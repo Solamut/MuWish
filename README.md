@@ -6,9 +6,18 @@ Tian 製作的 OneComme 本機插件。主播可在控制台整理投稿、手�
 
 ## 安裝與本機入口
 
+從 GitHub Releases 下載 `MuWish-<版本>.zip`，解壓後會得到一個 `MuWish` 資料夾。
+
 1. 關閉 OneComme。若裝過舊版，請先移除 `%APPDATA%\onecomme\plugins\` 下的舊版插件資料夾（名稱由 `wish` 與 `wall` 兩字以小寫連寫）。舊版在 `%APPDATA%\onecomme\` 下的同名加 `-data` 資料夾只存放測試資料，本版不會遷移這些資料。
 2. 將整個 `MuWish` 資料夾複製到 `%APPDATA%\onecomme\plugins\`。確認入口檔案位於 `%APPDATA%\onecomme\plugins\MuWish\plugin.js`。
 3. 重新開啟 OneComme，在插件管理中啟用「MuWish」（作者 Tian）。執行時只用本機檔案與 Node 內建模組，無須安裝套件。
+
+
+### 發佈新版本
+
+1. 修改 `plugin.js` 的 `version`（例如 `0.2.0-alpha`），commit 並推到 `main`。
+2. 推送同名 tag：`git tag v0.2.0-alpha` 後 `git push origin v0.2.0-alpha`。
+3. GitHub Actions 會在 Windows 上確認 tag 與版本一致、執行 `node test/run.js`、打包 `MuWish-0.2.0-alpha.zip` 並建立 Release。版本含 `-`（如 `-alpha`、`-beta`）時標為 Pre-release。任一步失敗就不會發佈。
 
 | 用途 | 本機網址 |
 | --- | --- |

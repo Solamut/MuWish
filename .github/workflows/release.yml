@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # OneComme only runs on Windows, so the tests run there too.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag must match plugin.js version
+        run: |
+          version=$(node -p "require('./plugin.js').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match plugin.js version $version"; exit 1
+          fi
+      - name: Test
+        run: node test/run.js
+      - name: Package
+        run: git archive --format=zip --prefix=MuWish/ -o "MuWish-${GITHUB_REF_NAME#v}.zip" HEAD
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "MuWish-${GITHUB_REF_NAME#v}.zip" --title "MuWish $GITHUB_REF_NAME" --generate-notes "${flags[@]}"
