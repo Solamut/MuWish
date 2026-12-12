@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuWish</title>
+<style>
+html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+#stage{display:block;width:100%;height:100%} [hidden]{display:none!important}
+#stage g{transform-origin:0 0;transform-box:view-box}#live-paper{width:100%;height:100%;display:block}
+#memorial{font:48px "DFKai-SB","KaiTi",serif;fill:#50372e;stroke:#f5e6c7;stroke-width:7;paint-order:stroke;stroke-linejoin:round}
+</style>
+<script defer src="api.js"></script><script defer src="brush.js"></script><script defer src="layout.js"></script>
+<script defer src="timeline.js"></script><script defer src="audio.js"></script><script defer src="scene.js"></script>
+<script defer src="paper.js"></script><script defer src="overlay.js"></script>
+</head>
+<body><main aria-label="公開祈願場景">
+<h1>MuWish</h1>
+<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" aria-labelledby="scene-title">
+<title id="scene-title">沐玖的祈願架與送籤的啾桃</title>
+<g id="rack"></g><g id="hung"></g>
+<foreignObject id="writing" x="785" y="230" width="350" height="630" hidden>
+  <canvas id="live-paper" width="1000" height="1800" aria-label="公開的即時筆跡"></canvas>
+</foreignObject>
+<g id="outgoing" hidden><image id="flying-image" preserveAspectRatio="none"/></g>
+<g id="sparks" aria-hidden="true"></g>
+<g id="floating"></g>
+<g id="mascot" hidden>
+  <g id="bird-art">
+    <g id="chick">
+      <ellipse cx="73" cy="132" rx="45" ry="5" fill="#694d42" opacity=".15"/>
+      <path d="M40 119 q-8 1 -12 10 q4 5 14 0 l8 -7 M91 124 q-2 9 8 12 q8 2 11 -3 l-8 -9" fill="#bd7d53" stroke="#855c47" stroke-width="2.5"/>
+      <path d="M25 86 Q12 72 7 82 Q5 94 19 104 Q29 131 69 131 Q115 136 131 103 Q145 72 126 47 Q111 26 85 24 Q78 10 62 8 Q58 16 65 23 Q51 14 44 21 Q47 28 57 31 Q25 40 25 86Z" fill="#f3d6a1" stroke="#88674d" stroke-width="3.5"/>
+      <path d="M59 118 Q52 95 73 83 Q97 66 116 82 Q128 99 113 116 Q93 133 67 128Z" fill="#f9e7c7"/>
+      <path d="M25 76 Q41 61 64 74 Q62 101 43 106 Q31 103 30 94 Q22 91 25 76Z" fill="#dda782" stroke="#a37b5b" stroke-width="2.5"/>
+      <path d="M34 83 q7 7 15 6 m-12 5 q5 4 10 3" fill="none" stroke="#be896a" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse cx="104" cy="62" rx="5" ry="7" fill="#503e35"/><circle cx="106" cy="59" r="1.8" fill="#fff5dd"/>
+      <ellipse cx="102" cy="77" rx="9" ry="4" fill="#d49583"/>
+      <path d="M80 27 q-4 -8 0 -18 q12 3 15 16" fill="#d69c89" stroke="#a47966" stroke-width="2"/>
+      <path id="beak-carry" d="M119 70 Q129 69 140 77 Q132 82 121 82Z" fill="#d89650" stroke="#916745" stroke-width="2"/>
+      <path id="beak-release" d="M119 68 Q134 68 140 73 L122 78Z M122 83 L137 79 Q132 88 122 87Z" fill="#dda158" stroke="#916745" stroke-width="2" hidden/>
+    </g>
+    <image id="bird-png" width="150" height="144" preserveAspectRatio="none" hidden/>
+  </g>
+  <g id="mouth"></g>
+</g>
+<text id="memorial" x="740" y="1040" text-anchor="middle" hidden></text>
+</svg></main></body>
+</html>
+

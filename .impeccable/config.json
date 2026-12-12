@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "control.html"
+        ],
+        "createdAt": "2026-12-11T07:58:34.752Z",
+        "reason": "Worker CSS review: both flagged wrappers (section.workspace and details.workspace) inherit .workspace padding clamp(.9rem,1.8vw,1.5rem) on all four sides. The static scan reports zero horizontal inset."
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "control.html"
+        ],
+        "createdAt": "2026-12-11T07:58:41.626Z",
+        "reason": "Worker design review: the control console extends the Art Bible paper, wood and vermilion palette. Its paper background is deliberate for this wish-card event."
+      }
+    ]
+  }
+}

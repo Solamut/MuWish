@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- impeccable-disable cramped-padding,cream-palette -- The workspace panels use fluid padding on all sides. The console follows the event's wish-paper palette. -->
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MuWish</title>
+<link rel="stylesheet" href="control.css">
+<script defer src="api.js"></script><script defer src="layout.js"></script><script defer src="brush.js"></script>
+<script defer src="audio.js"></script><script defer src="exporter.js"></script><script defer src="scene.js"></script>
+<script defer src="paper.js"></script><script defer src="editor.js"></script><script defer src="roster.js"></script><script defer src="control.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳至操作區</a>
+<header><div class="mast"><div class="mast-title"><h1>MuWish</h1><p class="event-subtitle">沐玖・半週年祈願錄</p></div>
+<nav aria-label="操作模式"><button data-act="prepare" aria-pressed="true">準備</button><button data-act="live" aria-pressed="false">直播</button></nav>
+<div class="activity"><label for="mode">活動</label><select id="mode"><option value="live">正式活動</option><option value="test">彩排活動</option></select>
+<a id="obs-link" href="overlay.html" target="_blank" rel="noopener noreferrer">開啟公開畫面</a></div></div></header>
+<main id="main" tabindex="-1">
+<div id="control-alert" role="alert" hidden><p id="alert-message"></p><button id="reconnect" data-act="connect" hidden>重新連線</button><button id="takeover" data-act="takeover" hidden>接管控制權</button></div>
+<div id="notice" class="sr" role="status"></div>
+
+<section id="prepare" aria-labelledby="prepare-title">
+<div class="section-head"><h2 id="prepare-title">投稿名冊</h2><div class="btn-row"><span id="prepare-start-reason">正在讀取名冊</span><button data-act="start" class="primary" aria-describedby="prepare-start-reason" disabled>開始祈福</button></div></div>
+<fieldset id="roster" class="workspace roster" disabled><legend class="sr">投稿可見性與排序</legend>
+<div class="row-title"><div><strong id="roster-count">0 筆投稿</strong> · <span id="selected-count" aria-live="polite">已選 0 筆</span></div>
+<label><input id="show-deleted" type="checkbox">顯示已刪除</label></div>
+<div class="btn-row roster-tools" aria-label="選取投稿的操作" role="group">
+<button id="batch-hide">批次隱藏</button><button id="batch-show">取消隱藏</button><button id="batch-delete">刪除</button>
+<button id="move-up">上移</button><button id="move-down">下移</button></div>
+<div class="roster-scroll" tabindex="0" role="region" aria-label="投稿名冊"><table class="roster-table"><caption class="sr">投稿順序、可見性與處理狀態</caption>
+<thead><tr><th scope="col"><input type="checkbox" id="select-all" aria-label="選取所有未刪除投稿"></th><th scope="col">順序</th><th scope="col">暱稱</th><th scope="col">願望</th><th scope="col">隱藏</th><th scope="col">狀態</th><th scope="col">操作</th></tr></thead>
+<tbody id="roster-rows"></tbody></table></div><p id="roster-empty">貼上或匯入 CSV 即可加入投稿。</p></fieldset>
+<div class="prepare-grid">
+<section class="workspace" aria-label="CSV 匯入">
+<details id="csv-panel"><summary>匯入投稿 <span id="import-result"></span></summary>
+<table class="csv-columns"><caption>CSV 欄位與填法</caption>
+<thead><tr><th scope="col">欄位名稱</th><th scope="col">用途與可填值</th></tr></thead><tbody>
+<tr><th scope="row">暱稱 / nickname</th><td>必填，建議 12 字以內。</td></tr>
+<tr><th scope="row">願望 / wish</th><td>必填，建議 20 字以內。</td></tr>
+<tr><th scope="row">隱藏 / hidden</th><td>選填。1 或 yes 隱藏；0、no 或留白可見。</td></tr>
+</tbody></table>
+<p>投稿預設會送籤、公開展示及匯出。勾選「隱藏」即可排除該筆。舊版額外欄位會略過，超長或相同投稿只加標記。</p>
+<p>最小格式範例</p><pre class="csv-example">暱稱,願望
+星芽,願家人安好</pre>
+<div class="btn-row"><button data-act="csvTemplate">下載 CSV 範本</button><button data-act="testCSV" hidden>填入測試資料</button></div>
+<label class="stack">UTF-8 CSV 檔案<input id="csv-file" type="file" accept=".csv,text/csv"></label>
+<label class="stack">貼上 CSV<textarea id="csv" rows="4" placeholder="暱稱,願望"></textarea></label>
+<div class="btn-row"><button data-act="previewCSV">預覽並檢查</button><button data-act="import" disabled>確認匯入</button></div>
+<div id="csv-report" aria-live="polite"></div></details></section>
+
+<section class="workspace preview-panel" aria-labelledby="scene-title"><div class="row-title"><h3 id="scene-title">場景預覽</h3><label><input type="checkbox" id="protect" checked>顯示保護區</label></div>
+<svg id="preview" viewBox="0 0 1920 1080" role="img" aria-label="掛點、信籤與內容保護範圍"></svg>
+<p id="layout-info">正在讀取掛架。</p>
+<details><summary>調整掛架</summary><form id="layout-form">
+<div class="fields">
+<label>左側 X<input name="x" type="number" min="0" max="1290" required></label>
+<label>頂端 Y<input name="y" type="number" min="0" max="900" required></label>
+<label>寬度<input name="width" type="number" min="80" max="1370" required></label>
+<label>高度<input name="height" type="number" min="160" max="1080" required></label>
+<label>列數（0 自動）<input name="rows" type="number" min="0" max="100" required></label>
+<label>欄數（0 自動）<input name="cols" type="number" min="0" max="100" required></label>
+<label>間距 px<input name="spacing" type="number" min="0" max="40" step="any" required></label>
+<label>角度 ±°<input name="angle" type="number" min="0" max="3" step="0.1" required></label>
+<label>水平重疊 %<input name="overlap" type="number" min="0" max="12" step="0.1" required></label></div>
+<div class="btn-row"><button type="button" data-act="applyLayout">套用排版</button><button type="button" data-act="lock">鎖定掛架</button><button type="button" data-act="resetLayout">還原表單</button></div></form></details>
+<details><summary>播放音量</summary><div id="volumes"></div><label><input type="checkbox" id="sound-mute">全部靜音</label></details>
+<details><summary>封存文字與彩排</summary><label class="stack">架下紀念文字<input id="memorial-text" maxlength="100"></label>
+<div class="btn-row"><button data-act="memorial">儲存紀念文字</button><button data-act="resetTest" hidden>重設彩排活動</button></div></details>
+</section></div></section>
+
+<section id="live" hidden aria-labelledby="live-title">
+<div class="section-head"><h2 id="live-title">祈福書寫</h2><p id="progress"></p></div>
+<div class="live-grid">
+<section class="workspace current"><h3>目前投稿</h3><h4 id="current-name">尚未送籤</h4><p id="current-text" class="wish"></p>
+<hr><h3>下一筆</h3><p id="next-wish">無待處理投稿</p>
+<div id="live-start" hidden><p id="live-start-reason"></p><button id="live-start-button" data-act="start" aria-describedby="live-start-reason" disabled>開始祈福</button></div>
+<div class="btn-row"><button data-act="next" hidden>送下一張</button><button data-act="skipAnimation" hidden>跳過動畫</button></div></section>
+<section class="canvas-area" aria-label="手寫板"><div class="pad"><canvas id="paper" width="1000" height="1800" aria-label="祈願信籤手寫板"></canvas>
+<p id="paper-message">送籤後可書寫</p></div>
+<div class="toolbar" id="drawing-tools" hidden><button data-act="undo">復原筆畫</button><button data-act="redo">重做筆畫</button>
+<label>筆色 <input type="color" id="color" value="#44352e"></label><label>筆寬 <input type="range" id="width" min="2" max="65" value="12"></label>
+<button data-act="eraser" aria-pressed="false">橡皮擦</button></div></section></div>
+<div class="commit-bar"><span id="commit-status">等待讀取活動</span><button class="primary" data-act="commit" id="commit-button" aria-describedby="commit-status" disabled>掛上許願牆</button></div>
+</section>
+
+<details id="more-actions" class="workspace"><summary id="more-label">匯出與備份</summary>
+<div id="live-options" hidden><div class="more-grid">
+<section id="drawing-options" hidden><h3>書寫設定</h3>
+<div class="btn-row"><button data-act="manualStamp" aria-pressed="false">手動蓋章</button><button data-act="clear">清除畫面</button></div>
+<label>暱稱 <select id="name-mode"><option value="handwrite">親筆書寫</option><option value="auto">自動填入</option></select></label>
+<label><input id="full-text" type="checkbox">填入願望全文</label><label><input id="auto-stamp" type="checkbox">自動蓋章</label>
+<label class="stack">匯入圖片（PNG／JPEG）<input type="file" id="image-file" accept="image/png,image/jpeg"></label>
+<fieldset id="space-options"><legend>指定掛點與尺寸</legend><label>掛點 <select id="slot"></select></label>
+<label>信籤大小 <select id="shrink"><option value="1">原尺寸</option><option value=".85">85%</option><option value=".7">70%</option><option value=".5">50%</option></select></label></fieldset></section>
+<section><h3>演出操作</h3>
+<label><input type="checkbox" id="auto-next">自動送下一張</label>
+<div class="btn-row"><button data-act="pause" hidden>暫停公開</button><button data-act="skip" hidden>跳過投稿</button>
+<button data-act="mute">靜音</button><button data-act="finish">完成儀式</button><button data-act="cancelRetrieve" hidden>取消取回</button></div></section>
+<section id="card-options" hidden><h3>已保存信籤</h3><label class="stack">指定卡片<select id="card-list"></select></label>
+<div class="btn-row"><button data-act="retrieve">取回修改</button><button data-act="undoLast">撤銷上一張</button><button data-act="deleteCard">刪除指定卡</button></div></section>
+</div><h3 class="export-heading">匯出與備份</h3></div>
+<div class="export-grid"><div><h3>公開紀念圖</h3><label class="stack">輸出種類<select id="export-kind"><option value="wall4k">4K 全架（3840 × 2160）</option><option value="wall1080">全架（1920 × 1080）</option><option value="personal">指定個人信籤</option><option value="archive">信籤典藏排版</option></select></label>
+<label class="stack" id="personal-label" hidden>個人信籤<select id="personal-card"></select></label>
+<div class="btn-row"><label><input type="checkbox" id="transparent" checked>透明背景</label><label>背景色 <input type="color" id="bg" value="#f5e6c7" disabled></label></div>
+<button data-act="export">儲存並下載 PNG</button></div><div><h3>私有活動備份</h3><p>ZIP 包含所有投稿、隱藏設定、草稿與原圖。</p><button data-act="backup">建立私有 ZIP</button>
+<label class="stack">還原至新活動<input id="zip-file" type="file" accept=".zip,application/zip"></label><button data-act="restoreBackup">從 ZIP 還原</button></div></div>
+<p id="output-path" aria-live="polite"></p></details>
+</main></body></html>
+

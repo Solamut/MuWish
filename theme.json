@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "stage": {"width":1920,"height":1080},
+  "rack": {"x":60,"y":100,"width":680,"height":900,"rows":0,"cols":0,"spacing":3,"angle":3,"overlap":0.08},
+  "writing": {"x":960,"y":230,"width":350,"height":630},
+  "focus": {"x":960,"y":177,"scale":1.16},
+  "reserve": {"x":1370,"y":0,"width":550,"height":1080},
+  "mascot": {"ground":970,"deliveryX":865,"width":150,"height":144,"foot":[0.5,0.94],"mouth":[0.87,0.54]},
+  "palette": {"wood":"#9D7354","roof":"#826452","paper":"#F5E6C7","cord":"#AA4948","glow":"#D6B46C"},
+  "timings": {"zoom":500,"fly":2500,"hang":4000,"still":4800,"release":4500,"float":5600,"positioned":6100,"exit":7200,"buffer":250},
+  "layers": {"rack":10,"cards":30,"writing":45,"mascot":70},
+  "safeMargin":0.12
+}
