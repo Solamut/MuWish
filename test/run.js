@@ -134,6 +134,40 @@ async function checkRoster(){
   await post('resetTest',{confirm:true});
   ok('atomic batch visibility, soft delete and restore, receipt replay, capacity, active/card/retrieval guards and private projections');
 }
+function checkPlanGrowth(){
+  const Core=require('../core'),s=Core.fresh('live');
+  const run=(op,fields,draft)=>Core.apply(s,{op,...fields},draft);
+  const commit=()=>{
+    const w=Core.active(s);
+    return run('commit',{wishId:w.wishId,cardId:w.cardId,draftRevision:0,shrink:.6,
+      originalUpload:randomUUID(),thumbUpload:randomUUID()},Core.newDraft(w));
+  };
+  run('import',{csv:csvHeader+'\n甲,山,0\n乙,海,1',confirm:true});
+  run('start');run('skipAnimation');commit();
+  const show={op:'setHidden',wishIds:[s.wishes[1].wishId],hidden:false};
+  const flying=structuredClone(s);
+  Core.apply(flying,show);assert.equal(flying.slots.length,1);
+  Core.apply(flying,{op:'skipAnimation'});assert.equal(flying.slots.length,2);
+  run('skipAnimation');assert.equal(s.cards[0].presentationStatus,'hung');assert.equal(s.slots.length,1);
+  const locked=structuredClone(s);
+  Core.apply(locked,{op:'layout',locked:true});Core.apply(locked,show);
+  assert.equal(locked.slots.length,1);assert.equal(locked.layoutRevision,s.layoutRevision);
+  Core.apply(s,show);assert.equal(s.slots.length,2);assert.equal(s.layoutRevision,locked.layoutRevision+1);
+  const card=s.cards[0],base=s.slots.find(slot=>slot.slotId===card.slotId);
+  assert(base);assert.equal(card.slot.slotId,base.slotId);assert.equal(card.slot.scale,base.scale*.6);
+  assert.equal(card.layoutRevision,s.layoutRevision);
+  Core.apply(s,{...show,hidden:true});assert.equal(s.slots.length,2);
+  Core.apply(s,show);run('next');run('skipAnimation');assert.equal(commit().result.pending,false);
+  run('skipAnimation');
+  const before=structuredClone(s),place=Layout.place;
+  try{
+    Layout.place=(slots,used,...args)=>used.length?null:place(slots,used,...args);
+    run('import',{csv:csvHeader+'\n丙,川,0',confirm:true});
+  }finally{Layout.place=place;}
+  assert.equal(s.wishes.length,3);assert.deepEqual(s.slots,before.slots);
+  assert.deepEqual(s.cards,before.cards);assert.equal(s.layoutRevision,before.layoutRevision);
+  ok('live rack growth preserves shrink, respects animation and lock, and rolls back failed placement');
+}
 async function checkMigration(){
   const Core=require('../core'),root=path.join(data,'upgrade');
   const oldStore={store:{},get:fakeStore.get,set:fakeStore.set},events={};
@@ -242,6 +276,7 @@ async function main(){
   assert.equal(Timeline.sample({...anim,incoming:false},4500,theme,slot).incoming,null);
   assert.equal(Timeline.sample({...anim,kind:'delivery'},0,theme,slot).outgoing,null);
   ok('timeline branches, cord settle, deterministic limited particles and continuous world-space mouth release');
+  checkPlanGrowth();
   await checkMigration();
   plugin.init({dir,store:fakeStore});
   await claim();await post('claimWriter',{sessionId:undefined},409);

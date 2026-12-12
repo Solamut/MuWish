@@ -52,7 +52,20 @@ function replan(s,count=plannedCount(s)) {
   s.layoutRevision++;
 }
 function updatePlan(s) {
-  if(!s.locked && !s.cards.some(c=>!c.deleted)) replan(s,Math.min(plannedCount(s),Layout.capacity(s.layout)));
+  if(s.locked || s.animation)return;
+  const target=Math.min(plannedCount(s),Layout.capacity(s.layout));
+  if(!s.cards.some(c=>!c.deleted)){replan(s,target);return;}
+  if(target<=s.slots.length)return;
+  const slots=Layout.plan(target,s.layout,s.eventId),placed=[];
+  for(const c of s.cards){
+    if(!c.slot || c.deleted)continue;
+    const base=s.slots.find(slot=>slot.slotId===c.slotId),shrink=c.slot.scale/base?.scale;
+    const slot=Layout.place(slots,placed,c.inkBounds,s.layout,null,Number.isFinite(shrink) && shrink>0?shrink:1);
+    if(!slot)return;
+    placed.push({card:c,slot,inkBounds:c.inkBounds});
+  }
+  s.slots=slots;s.layoutRevision++;
+  for(const {card,slot} of placed){card.slot=slot;card.slotId=slot.slotId;card.layoutRevision=s.layoutRevision;}
 }
 function batchWishes(s,ids){
   check(Array.isArray(ids) && ids.length>0 && ids.length<=100 && ids.every(id) && new Set(ids).size===ids.length,
@@ -96,13 +109,18 @@ function settle(s) {
   const a=s.animation;
   if(!a) return;
   s.animation=null;
-  if(a.kind==='delivery') {s.phase='DRAWING';return;}
-  const c=findCard(s,a.cardId);
-  if(c)c.presentationStatus='hung';
-  if(s.retrieval){finishRetrieve(s);return;}
-  const next=wish(s,a.nextWishId);
-  if(eligible(next)){setActive(s,next);s.phase='DRAWING';}
-  else {setActive(s,null);idleAfter(s);}
+  if(a.kind==='delivery')s.phase='DRAWING';
+  else {
+    const c=findCard(s,a.cardId);
+    if(c)c.presentationStatus='hung';
+    if(s.retrieval)finishRetrieve(s);
+    else {
+      const next=wish(s,a.nextWishId);
+      if(eligible(next)){setActive(s,next);s.phase='DRAWING';}
+      else {setActive(s,null);idleAfter(s);}
+    }
+  }
+  updatePlan(s);
 }
 function tick(s,now) {
   const a=s.animation;
