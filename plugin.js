@@ -2,7 +2,7 @@
 const {Engine}=require('./engine');
 let engine;
 module.exports={
-  name:'MuWish',uid:'com.tian.muwish',version:'0.2.0-alpha',author:'Tian',
+  name:'MuWish',uid:'com.tian.muwish',version:'0.2.1-alpha',author:'Tian',
   url:'http://localhost:11180/plugins/com.tian.muwish/control.html',permissions:[],defaultState:{},
   init(context,initialData){if(engine)engine.close();engine=new Engine(context);},
   async destroy(){const previous=engine;engine=null;if(previous)await previous.close();},
