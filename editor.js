@@ -5,7 +5,8 @@ class WishEditor {
     this.queue=[];this.stroke=null;this.sending=null;this.timer=0;this.failure=null;
     this.tool='pen';this.stampMode=false;this.owner=null;this.revision=0;this.ack=0;this.painted=-1;
     canvas.addEventListener('pointerdown',e=>this.down(e));
-    canvas.addEventListener('pointermove',e=>this.move(e));
+    canvas.addEventListener('pointermove',e=>{this.ring(e);this.move(e);});
+    canvas.addEventListener('pointerleave',()=>document.getElementById('brush-ring').hidden=true);
     for(const type of ['pointerup','pointercancel','lostpointercapture'])
       canvas.addEventListener(type,e=>{if(this.stroke?.pointer===e.pointerId)this.end();});
   }
@@ -36,19 +37,29 @@ class WishEditor {
     if(!app.available() || !s || s.phase!=='DRAWING' || this.stroke || this.failure || !this.sheet.ready ||
       this.owner!==s.eventId+'/'+s.activeWishId || !e.isPrimary || e.button!==0)return;
     e.preventDefault();
-    const rect=this.canvas.getBoundingClientRect(),p=WishBrush.point(e.clientX,e.clientY,e.pressure,rect);
+    const rect=this.canvas.getBoundingClientRect(),p=WishBrush.point(e.clientX,e.clientY,e.pressure,rect,e.pointerType);
     if(this.stampMode){app.stamp(p);return;}
     this.canvas.setPointerCapture(e.pointerId);
     this.stroke={pointer:e.pointerId,eventId:s.eventId,wishId:s.activeWishId,strokeId:crypto.randomUUID(),
       tool:this.tool,color:document.getElementById('color').value,width:Number(document.getElementById('width').value)/1000,
       points:[p],queued:0};
-    this.sheet.local(this.stroke,0);this.painted=-1;app.status();this.schedule();
+    this.sheet.local(this.stroke,0);this.painted=-1;app.status();this.schedule();this.ring(e);
+  }
+  // Brush-size ball: follows the pointer and shrinks with pen pressure; a hovering pen shows full width.
+  ring(e){
+    const r=document.getElementById('brush-ring'),s=this.app.client().state;
+    r.hidden=this.stampMode || s?.phase!=='DRAWING' || !this.sheet.ready;
+    if(r.hidden)return;
+    const rect=this.canvas.getBoundingClientRect(),width=Number(document.getElementById('width').value)/1000;
+    const p=e.pointerType==='pen' && !e.buttons?1:WishBrush.point(0,0,e.pressure,rect,e.pointerType).p;
+    const d=Math.max(4,WishBrush.diameter({width},{p})*rect.width);
+    r.setAttribute('style',`left:${e.clientX}px;top:${e.clientY}px;width:${d}px;height:${d}px`);
   }
   move(e){
     const a=this.stroke;if(!a || a.pointer!==e.pointerId)return;
     const rect=this.canvas.getBoundingClientRect(),samples=e.getCoalescedEvents?.();
     const start=a.points.length;
-    for(const p of samples?.length?samples:[e])a.points.push(WishBrush.point(p.clientX,p.clientY,p.pressure,rect));
+    for(const p of samples?.length?samples:[e])a.points.push(WishBrush.point(p.clientX,p.clientY,p.pressure,rect,e.pointerType));
     this.sheet.local(a,start);this.schedule();
   }
   schedule(){

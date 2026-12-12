@@ -373,6 +373,7 @@ async function main(){
   mode='live';
   const Export=require('../exporter'),Brush=require('../brush');
   assert.deepEqual(Brush.point(35,65,0,{left:10,top:20,width:50,height:90}),{x:.5,y:.5,p:.5});
+  assert.equal(Brush.point(35,65,0,{left:10,top:20,width:50,height:90},'pen').p,0);
   const exportState=structuredClone(live);exportState.wishes[2].hidden=true;
   assert.equal(Export.plan(exportState,'wall4k').items.length,99);
   assert.throws(()=>Export.plan(exportState,'personal',live.cards[2].cardId),/隱藏/);

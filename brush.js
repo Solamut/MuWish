@@ -4,10 +4,12 @@
 })(globalThis,function(){
   'use strict';
   const ratio=1.8;
-  function point(x,y,pressure,rect) {
+  function point(x,y,pressure,rect,type) {
     const clamp=v=>Math.max(0,Math.min(1,v));
+    // A pen reports 0 at first contact; only devices without pressure need the 0.5 fallback.
+    const pen=type==='pen' && Number.isFinite(pressure);
     return {x:clamp((x-rect.left)/rect.width),y:clamp((y-rect.top)/rect.height),
-      p:Number.isFinite(pressure) && pressure>0?clamp(pressure):.5};
+      p:pen || (Number.isFinite(pressure) && pressure>0)?clamp(pressure):.5};
   }
   function diameter(stroke,p){return stroke.width*(.28+.72*p.p);}
   // Draw into the transparent ink plane. The eraser should leave the paper intact.
