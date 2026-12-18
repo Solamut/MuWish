@@ -4,3 +4,5 @@ test export-ignore
 .impeccable export-ignore
 .gitignore export-ignore
 .gitattributes export-ignore
+ui export-ignore
+control.html text eol=lf

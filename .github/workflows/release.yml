@@ -25,6 +25,14 @@ jobs:
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match plugin.js version $version"; exit 1
           fi
+      - name: Install control UI dependencies
+        working-directory: ui
+        run: npm ci
+      - name: Build control page
+        working-directory: ui
+        run: npm run build
+      - name: Check generated control page
+        run: git diff --exit-code control.html
       - name: Test
         run: node test/run.js
       - name: Package

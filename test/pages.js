@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 function checkPages(root){
   const resources=new Set();
-  for(const name of ['control.js','overlay.js','control.html']){
+  for(const name of ['overlay.js','control.html']){
     assert.doesNotMatch(fs.readFileSync(path.join(root,name),'utf8'),/\.html\?/i,name+' contains a static page query');
   }
   for(const page of ['control.html','overlay.html']){
@@ -24,8 +24,10 @@ function checkPages(root){
       }
       for(const m of clean.matchAll(/\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi))resource(m[1] || m[2] || m[3],base);
     }
+    // Inline bundles contain HTML strings and comparison operators of their own.
+    const markup=html.replace(/<(script|style)\b([^>]*)>[\s\S]*?<\/\1>/gi,'<$1$2></$1>');
     const tags=[];
-    for(const tag of html.matchAll(/<([a-z][\w:-]*)\b([^>]*?)\/?>/gi)){
+    for(const tag of markup.matchAll(/<([a-z][\w:-]*)\b([^>]*?)\/?>/gi)){
       const attrs={};
       for(const a of tag[2].matchAll(/(?:^|\s)([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))attrs[a[1].toLowerCase()]=a[2]??a[3]??a[4];
       if(attrs.id){assert(!ids.has(attrs.id),page+' duplicate ID '+attrs.id);ids.add(attrs.id);}
@@ -42,19 +44,29 @@ function checkPages(root){
       for(const id of (a['aria-describedby'] || '').split(/\s+/).filter(Boolean))assert(ids.has(id),page+' missing description '+id);
     }
     if(page==='control.html'){
-      for(const id of ['connection','saved','draft-state','phase'])assert(!ids.has(id),'obsolete status chip '+id);
-      assert.equal(tags.filter(([,a])=>a.role==='alert' && a.id==='control-alert').length,1);
-      assert.deepEqual(tags.filter(([tag,a])=>tag==='button' && a.class?.split(/\s+/).includes('primary')).map(([,a])=>a['data-act']),['start','commit']);
-      const more=html.match(/<details id="more-actions"[^>]*>([\s\S]*?)<\/details>/);
-      assert(more && !/\sopen\b/.test(more[0].split('>')[0]));
-      for(const act of ['pause','skip','mute','finish','retrieve','cancelRetrieve','undoLast','deleteCard','manualStamp','clear','export','backup'])
-        assert(more[1].includes('data-act="'+act+'"'),'missing from more actions: '+act);
-      assert(tags.some(([tag,a])=>tag==='tbody' && a.id==='roster-rows'));
-      assert(tags.some(([tag,a])=>tag==='input' && a.id==='select-all' && a.type==='checkbox' && a['aria-label']));
-      assert.equal(tags.filter(([tag,a])=>tag==='button' && a['data-act']==='start' && a['aria-describedby']).length,2);
-    }
+      assert.deepEqual(tags.filter(([,a])=>a.role==='alert').map(([,a])=>a.id),['control-alert']);
+      assert(ids.has('control-root') && ids.has('masthead') && ids.has('main'));
+      const entries=[...html.matchAll(/<script\b[^>]*\bid="control-entry"[^>]*>([\s\S]*?)<\/script>/gi)];
+      assert.equal(entries.length,1,'expected one inline control entry');
+      assert(/getElementById\([`"']control-root[`"']\)/.test(entries[0][1]),'control entry must mount the app');
+      for(const label of ['prepare-start-reason','live-start-reason','commit-status','roster-rows','select-all',
+        '選取所有未刪除投稿','更多操作','暫停公開','跳過投稿','解除靜音','完成儀式','取回修改','取消取回',
+        '撤銷上一張','刪除指定卡','手動蓋章','清除畫面','儲存並下載 PNG','建立私有 ZIP']){
+        assert(entries[0][1].includes(label),'missing control in the generated app: '+label);
+      }
+      for(const slot of ['tabs-list','tabs-trigger','tabs-content','select-trigger','select-item','select-content',
+        'collapsible-trigger','collapsible-content','toggle']){
+        assert(entries[0][1].includes(slot),'missing shadcn component in the generated app: '+slot);
+      }
+      const controlIds=new Set(Array.from(entries[0][1].matchAll(/\bid:\s*([`"'])([\w-]+)\1/g),m=>m[2]));
+      for(const id of ['mode','name-mode','slot','shrink','card-list','export-kind','personal-card','more-actions']){
+        assert(controlIds.has(id),'missing control ID: '+id);
+      }
+      assert.equal(scripts.length,0,'control scripts must be inlined');
+      assert(!tags.some(([tag,a])=>tag==='link' && a.rel==='stylesheet'),'control CSS must be inlined');
+      assert.match(html,/<style>[^<]*--primary:/);
+    }else assert(scripts.includes(path.join(root,'overlay.js')),page+' missing entry script');
     for(const style of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))css(style[1],root);
-    assert(scripts.includes(path.join(root,page.replace('.html','.js'))),page+' missing entry script');
     for(const file of scripts){
       const js=fs.readFileSync(file,'utf8'),name=path.basename(file);
       const needs=id=>assert(ids.has(id),page+' missing #'+id+' referenced by '+name);
