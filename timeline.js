@@ -24,6 +24,7 @@
     const footY=m.ground-arch*54;
     const scaleX=1-stretch,scaleY=1+stretch;
     return {x,y:footY,scaleX,scaleY,visible:t>=k.fly && t<k.exit,
+      mouth:ease(progress(t,k.release-300,k.release)),
       mouthX:x+(m.mouth[0]-m.foot[0])*m.width*scaleX,
       mouthY:footY+(m.mouth[1]-m.foot[1])*m.height*scaleY};
   }

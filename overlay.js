@@ -6,6 +6,7 @@
   const sound=new WishSound(),sheet=new WishPaper.Sheet(el('live-paper')),hung=new Map();
   const incoming=WishScene.image('',0,0,1,1),outgoing=el('outgoing'),fly=el('flying-image');
   const sparkPool={dot:[],petal:[]};
+  const mouthFrames=['carry',...Array.from({length:34},(_,i)=>'open-'+(i+1)),'release'];
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   let state,run,frame=0,suppressed,layoutKey,paperKey,lastDraft,previousPhase,fetching=false,epoch=0,blankUrl;
   function cancel(){
@@ -60,17 +61,18 @@
     });
     loadThumbs();
   }
-  function bird(p,released,theme){
+  function bird(p,theme){
     const m=theme.mascot,w=m.width,h=m.height,node=el('mascot');
     show(node,p.visible);
     node.style.transform='translate('+p.x+'px,'+p.y+'px) scale('+p.scaleX+','+p.scaleY+')';
     const left=-m.foot[0]*w,top=-m.foot[1]*h;
     el('bird-art').setAttribute('transform','translate('+left+' '+top+') scale('+w/150+' '+h/144+')');
     el('mouth').setAttribute('transform','translate('+(left+m.mouth[0]*w)+' '+(top+m.mouth[1]*h)+')');
-    const png=WishScene.urls.get('mascot/'+(released?'release':'carry'));
+    const open=p.mouth>=.5,urls=WishScene.urls;
+    const png=urls.get('mascot/'+mouthFrames[Math.round(p.mouth*(mouthFrames.length-1))]) || urls.get(open?'mascot/release':'mascot/carry');
     show(el('chick'),!png);show(el('bird-png'),!!png);
     if(png)el('bird-png').setAttribute('href',png);
-    show(el('beak-release'),released);show(el('beak-carry'),!released);
+    show(el('beak-release'),open);show(el('beak-carry'),!open);
   }
   function cue(name,threshold,t,enabled){
     if(t<threshold || !enabled || run.sounds.has(name))return;
@@ -110,7 +112,7 @@
     const particles=WishTimeline.sparks(a,now,theme,run.slot);
     drawSparks(particles);
     const card=current.incoming,carried=card?.parent==='mouth';
-    if(current.mascot)bird(current.mascot,!carried,theme);else show(el('mascot'),false);
+    if(current.mascot)bird(current.mascot,theme);else show(el('mascot'),false);
     if(card){
       const parent=el(carried?'mouth':'floating');
       if(incoming.parentNode!==parent)parent.append(incoming);

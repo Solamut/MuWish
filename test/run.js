@@ -272,6 +272,8 @@ async function main(){
   assert.deepEqual(arrivalSparks,sparksAt(k.hang+100));
   assert.deepEqual(sparksAt(k.hang+900),[]);assert.deepEqual(sparksAt(k.hang+1000),[]);
   for(let t=0;t<=k.still;t+=50)assert(sparksAt(t).length<=24);
+  const [grip,opening,open]=[k.release-400,k.release-150,k.release].map(t=>Timeline.sample(anim,t,theme,slot).mascot.mouth);
+  assert(grip===0 && opening>0 && opening<1 && open===1);
   assert.equal(Timeline.sample(anim,7200,theme,slot).mascot.visible,false);
   assert.equal(Timeline.sample({...anim,incoming:false},4500,theme,slot).incoming,null);
   assert.equal(Timeline.sample({...anim,kind:'delivery'},0,theme,slot).outgoing,null);

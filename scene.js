@@ -13,7 +13,8 @@ const WishScene=(()=>{
   const frame=(width,height,children)=>svg('svg',{width,height,viewBox:'0 0 '+width+' '+height},children);
   const urls=new Map();
   const assetNames=['rack/roof','rack/posts','rack/base','rack/shadow','rack/beam','rack/joint','rack/hook',
-    'cards/blank','cards/cord','cards/stamp','stamp','mascot/carry','mascot/release'];
+    'cards/blank','cards/cord','cards/stamp','stamp','mascot/carry',
+    ...Array.from({length:34},(_,i)=>'mascot/open-'+(i+1)),'mascot/release'];
   function dataURL(blob){
     return new Promise((resolve,reject)=>{
       const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);

@@ -106,7 +106,7 @@ cd ..
 | --- | --- |
 | 木架 | `assets/rack/roof.png`、`posts.png`、`base.png`、`shadow.png`、`beam.png`、`joint.png`、`hook.png`（同一資料夾） |
 | 信籤 | `assets/cards/blank.png`、`assets/cards/cord.png`、`assets/cards/stamp.png` |
-| 啾桃 | `assets/mascot/carry.png`、`assets/mascot/release.png` |
+| 啾桃 | `assets/mascot/carry.png`、`open-1.png` 至 `open-34.png`、`release.png`（同一資料夾）。中間 34 張是啾桃放開信籤前逐漸張嘴的過渡影格。 |
 | 音效 | `assets/sounds/float.wav`、`blessing.wav`、`hang.wav`、`finish.wav`（同一資料夾） |
 
 聲音模組逐一嘗試相同檔名的 WAV、OGG，再以 WebAudio 合成輕音。只設浮起、祝福、掛定、封存四個音效。啾桃移動、起跳及落地全程無聲。主音量、四種個別音量及靜音保存在活動內。
