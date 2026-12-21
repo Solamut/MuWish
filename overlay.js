@@ -8,6 +8,8 @@
   const sparkPool={dot:[],petal:[]};
   const mouthFrames=['carry',...Array.from({length:34},(_,i)=>'open-'+(i+1)),'release'];
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  const backdrop=el('backdrop'),dust=el('dust');
+  let dustPulse;
   let state,run,frame=0,suppressed,layoutKey,paperKey,lastDraft,previousPhase,fetching=false,epoch=0,blankUrl;
   function cancel(){
     cancelAnimationFrame(frame);frame=0;run=null;sound.silence();incoming.remove();
@@ -77,7 +79,10 @@
   function cue(name,threshold,t,enabled){
     if(t<threshold || !enabled || run.sounds.has(name))return;
     run.sounds.add(name);
-    if(t-threshold<600)soundAt(name);
+    if(t-threshold<600){
+      soundAt(name);
+      if(name==='hang')dustPulse=dust.animate([{opacity:.35},{opacity:.75,offset:.2},{opacity:.35}],{duration:2000,easing:'ease-out'});
+    }
   }
   function drawSparks(particles){
     const used={dot:0,petal:0};
@@ -151,7 +156,7 @@
     const key=s.eventId+'/'+s.layoutRevision;
     if(layoutKey!==key){
       blankUrl=WishScene.svgURL(WishScene.blank(s.theme));
-      el('rack').replaceChildren(WishScene.rack(s.layout,s.slots,s.theme));layoutKey=key;
+      el('rack').replaceChildren(WishScene.rack());layoutKey=key;
     }
     const cardKey=s.cards.map(c=>c.cardId+'/'+c.contentVersion+'/'+c.slot.slotId).join('|')+'@'+key;
     if(change.snapshot || el('hung').dataset.key!==cardKey){
@@ -182,7 +187,15 @@
   }
   function leave(){
     if(run)suppressed=run.animation.animationId;
+    dustPulse?.cancel();
     cancel();
+  }
+  function syncMotion(){
+    for(const video of [backdrop,dust]){
+      video.autoplay=!motion.matches;
+      if(motion.matches)video.pause();else video.play().catch(()=>{});
+    }
+    if(motion.matches)leave();
   }
   function followMode(){
     const mode=WishAPI.modeFromHash(location.hash);
@@ -198,6 +211,8 @@
   });
   window.addEventListener('pagehide',()=>{client.stop();clear();});
   window.addEventListener('hashchange',followMode);
+  motion.addEventListener('change',syncMotion);
+  syncMotion();
   followMode();
 })();
 

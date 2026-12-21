@@ -85,6 +85,10 @@
         color:petal?(i%4===1?'#f2c9c4':'#e8b4b8'):gold,shape:petal?'petal':'dot',
         rotation:petal?360*random()+(i%4===1?1:-1)*(110+100*random())*seconds:0});
     }
+    for(let i=0;i<14;i++){
+      const x=slot.x+(random()-.5)*54*drift,y=slot.y+(25+70*random())*seconds+65*seconds**2;
+      particles.push({x,y,r:1+1.5*random(),opacity:.8*fade,color:gold,shape:'dot',rotation:0});
+    }
     return particles;
   }
   function sample(animation,now,theme,slot) {

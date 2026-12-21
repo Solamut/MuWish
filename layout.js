@@ -3,8 +3,9 @@
   else root.WishLayout = factory();
 })(globalThis, function () {
   'use strict';
-  const defaults = {x:60,y:100,width:680,height:900,rows:0,cols:0,spacing:3,angle:3,overlap:0.08};
-  const limits = {x:[0,1290],y:[0,900],width:[80,1370],height:[160,1080],rows:[0,100],cols:[0,100],spacing:[0,40],angle:[0,3],overlap:[0,.12]};
+  function area(){return {x:236,y:533,width:501,height:354};}
+  const defaults = {...area(),rows:3,cols:0,spacing:3,angle:3,overlap:0.08};
+  const limits = {cols:[0,100],spacing:[0,40],angle:[0,3],overlap:[0,.12]};
   function configure(input = {}) {
     const o = {...defaults};
     for (const [k,[lo,hi]] of Object.entries(limits)) {
@@ -12,18 +13,10 @@
       if (!Number.isFinite(input[k]) || input[k]<lo || input[k]>hi) throw Error('掛架參數超出範圍');
       o[k] = input[k];
     }
-    if (!Number.isInteger(o.rows) || !Number.isInteger(o.cols) || o.x+o.width>1370 || o.y+o.height>1080) throw Error('請檢查行列與掛架邊界');
+    if (!Number.isInteger(o.cols)) throw Error('欄數必須是整數');
     return o;
   }
-  function area(o) {
-    return {x:o.x+o.width*.08,y:o.y+o.height*.165,width:o.width*.84,height:o.height*.72};
-  }
-  const beamHeight=6;
-  function capacity(o){
-    const maxRows=Math.ceil(area(o).height/beamHeight)-1;
-    if(o.rows>maxRows)return 0;
-    return o.cols?Math.min(100,(o.rows || maxRows)*o.cols):100;
-  }
+  function capacity(o){return o.cols?Math.min(100,3*o.cols):100;}
   function angleFor(seed, index) {
     let hash = 2166136261;
     for (const ch of String(seed) + '/' + index) hash = Math.imul(hash ^ ch.charCodeAt(0),16777619);
@@ -31,31 +24,20 @@
     return ((Math.imul(hash,2246822507) >>> 0) / 4294967295)*2-1;
   }
   function plan(count, input, seed = 'muwish') {
-    const o = configure(input), a = area(o);
+    const o = configure(input);
     if (!Number.isInteger(count) || count<0 || count>100) throw Error('掛點數應為 0 至 100');
     if (!count) return [];
     const radians = o.angle*Math.PI/180, ex = 1+3.6*Math.sin(radians), ey = 1.8+Math.sin(radians);
-    let best;
-    const preferredWidth = a.height / 6.8;
-    for (let rows=1;rows<=100;rows++) {
-      if (o.rows && rows!==o.rows) continue;
-      if (!o.rows && !o.cols && count<=20 && rows!==3) continue;
-      const cols = o.cols || Math.ceil(count/rows);
-      if (rows*cols<count || (o.cols && !o.rows && rows!==Math.ceil(count/cols))) continue;
-      for (const gap of [o.spacing,0]) {
-        const width = Math.min(preferredWidth,(a.width-(cols-1)*gap)/(cols*ex-(cols-1)*o.overlap),
-          (a.height-rows*beamHeight-(rows-1)*gap)/(rows*ey));
-        if (width<=0) continue;
-        const score = width - .001*Math.abs(rows-3) + gap*.0001;
-        if (!best || score>best.score) best={rows,cols,width,gap,score};
-      }
-    }
-    if (!best) throw Error('行列容量不足或間距過大');
-    const {rows,cols,width,gap} = best, step=(ex-o.overlap)*width+gap;
+    if (count>capacity(o)) throw Error('行列容量不足');
+    const cols=o.cols || Math.ceil(count/o.rows), pitch=o.height/o.rows;
+    const baseWidth=Math.min(o.height/6.8,(pitch-o.spacing)/ey);
+    const baseStep=(ex-o.overlap)*baseWidth+o.spacing;
+    const scale=Math.min(1,o.width/(baseWidth*ex+(cols-1)*baseStep));
+    const width=baseWidth*scale,step=baseStep*scale;
     return Array.from({length:count},(_,i)=>{
       const row=Math.floor(i/cols), col=i%cols, length=Math.min(cols,count-row*cols);
-      return {slotId:i+1,row,col,z:i+1,x:a.x+a.width/2+(col-(length-1)/2)*step,
-        y:a.y+row*a.height/rows+4+width*Math.sin(radians)/2,width,height:width*1.8,
+      return {slotId:i+1,row,col,z:i+1,x:o.x+o.width/2+(col-(length-1)/2)*step,
+        y:o.y+row*pitch+width*Math.sin(radians)/2,width,height:width*1.8,
         rotation:angleFor(seed,i)*o.angle,scale:width/1000,anchor:[.5,0]};
     });
   }
@@ -84,7 +66,7 @@
     return true;
   }
   function fits(slot,ink,others,o) {
-    const a=area(o),outline=polygon(slot),b=box(outline);
+    const a=area(),outline=polygon(slot),b=box(outline);
     if(b.left<a.x-.001 || b.right>a.x+a.width+.001 || b.top<a.y-.001 || b.bottom>a.y+a.height+.001) return false;
     return others.every(({slot:s,inkBounds})=>{
       const shape=polygon(s),other=box(shape);

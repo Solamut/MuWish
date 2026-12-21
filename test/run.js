@@ -194,7 +194,8 @@ async function checkMigration(){
       assert.equal(s.eventId,legacy.eventId);assert.equal(s.rev,9);assert.equal(s.schemaVersion,2);
       assert(s.wishes.every(row=>row.hidden===false && !('approval' in row) && !('consent' in row)));
       assert.deepEqual(w.flags,['相同投稿']);assert.equal(w.wishId,legacy.wishes[0].wishId);
-      assert.equal(s.slots.length,kind==='test'?1:2);assert(s.wishes[1].deleted);assert.equal(disk.load().schemaVersion,2);
+      assert.equal(s.slots.length,2);assert(s.wishes[1].deleted);assert.equal(disk.load().schemaVersion,2);
+      if(kind==='test')assert.deepEqual(s.slots.map(slot=>slot.row),[0,1]);
       const other=[s.wishes[2].wishId];
       await post('setHidden',{wishIds:other,hidden:true});await post('setHidden',{wishIds:other,hidden:false});
       await post('start');await post('skipAnimation');assert.equal((await snap()).activeWishId,w.wishId);
@@ -230,11 +231,19 @@ async function main(){
   assert.deepEqual(parseCSV('暱稱,願望,隱藏\n甲,海,1\n乙,山,no\n丙,川,\n丁,林,未知').rows.map(w=>w.hidden),[true,false,false]);
   assert.deepEqual(parseCSV(wishesCSV([row,mixed.rows[0]])).rows.map(w=>w.hidden),[false,true]);
   ok('CSV BOM, quotes, multiline, optional visibility, ignored legacy columns, duplicates and Unicode length');
+  const a={x:236,y:533,width:501,height:354};
+  const legacy=Layout.configure({x:-10,y:0,width:680,height:900,rows:1,cols:1});
+  assert.deepEqual(legacy,{...Layout.defaults,...a,rows:3,cols:1});
+  assert.deepEqual(Layout.defaults,require('../theme.json').rack);
+  assert.equal(Layout.capacity(legacy),3);assert.throws(()=>Layout.plan(4,legacy),/容量/);
+  assert.equal(Layout.capacity(Layout.defaults),100);assert.equal(Layout.capacity({cols:40}),100);
   for(let n=1;n<=100;n++){
-    const o=Layout.defaults,slots=Layout.plan(n,o,'fixed'),a=Layout.area(o),used=[];
+    const o=Layout.defaults,slots=Layout.plan(n,o,'fixed'),used=[];
     assert.deepEqual(slots,Layout.plan(n,o,'fixed'));assert.equal(slots.length,n);
     const ink={left:.11,top:.05,right:.9,bottom:.91};
     for(const s of slots){
+      assert(s.row>=0 && s.row<3);
+      assert(s.y>=a.y+s.row*118 && s.y<a.y+s.row*118+3);
       const outline=Layout.polygon(s),b=Layout.box(outline);
       assert(b.left>=a.x-.0001 && b.right<=a.x+a.width+.0001 && b.top>=a.y-.0001 && b.bottom<=a.y+a.height+.0001);
       assert(Math.abs(s.rotation)<=3);assert(Math.abs(s.width/s.height-5/9)<1e-9);
@@ -271,7 +280,11 @@ async function main(){
   assert(sparksAt(k.hang).every(p=>p.x===slot.x && p.y===slot.y));
   assert.deepEqual(arrivalSparks,sparksAt(k.hang+100));
   assert.deepEqual(sparksAt(k.hang+900),[]);assert.deepEqual(sparksAt(k.hang+1000),[]);
-  for(let t=0;t<=k.still;t+=50)assert(sparksAt(t).length<=24);
+  const dust=arrivalSparks.slice(16),falling=sparksAt(k.hang+600).slice(16);
+  assert.equal(dust.length,14);
+  assert(dust.every((p,i)=>p.shape==='dot' && p.color===theme.palette.glow && p.y>slot.y &&
+    falling[i].y>p.y && falling[i].opacity<p.opacity));
+  for(let t=0;t<=k.still;t+=50)assert(sparksAt(t).length<=30);
   const [grip,opening,open]=[k.release-400,k.release-150,k.release].map(t=>Timeline.sample(anim,t,theme,slot).mascot.mouth);
   assert(grip===0 && opening>0 && opening<1 && open===1);
   assert.equal(Timeline.sample(anim,7200,theme,slot).mascot.visible,false);
@@ -474,8 +487,10 @@ async function main(){
     assert.equal(rehearsal.status,200);await rehearsal.text();
     await overlayModes(dir,dev.base);
     ok('static paths accept fragments, reject queries with HTTP 404, and overlay hash changes load distinct event snapshots');
-    for(const name of resources){
+    for(const name of [...resources,'assets/rack/rack.png']){
       const r=await fetch(dev.base+'/plugins/'+plugin.uid+'/'+name);
+      if(name.endsWith('.mp4'))assert.equal(r.headers.get('content-type'),'video/mp4');
+      if(name.endsWith('.webm'))assert.equal(r.headers.get('content-type'),'video/webm');
       assert.equal(r.status,200,name);await r.arrayBuffer();
     }
     await controlFlow(dir,original,thumb,dev.base);

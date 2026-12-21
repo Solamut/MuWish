@@ -33,10 +33,10 @@ async function start(port=11180) {
       if(u.pathname.startsWith('/plugins/') && req.url.includes('?'))
         return json(404,{message:'Route '+req.method+':'+req.url+' not found',error:'Not Found',statusCode:404});
       const name=decodeURIComponent(u.pathname.slice(prefix.length));
-      if(!u.pathname.startsWith(prefix) || req.method!=='GET' || !/^(?:[\w-]+\.(?:js|json|html|css)|assets\/(?:[\w-]+\/)*[\w-]+\.(?:png|ogg|wav|md))$/i.test(name))return send(404,'text/plain','404');
+      if(!u.pathname.startsWith(prefix) || req.method!=='GET' || !/^(?:[\w-]+\.(?:js|json|html|css)|assets\/(?:[\w-]+\/)*[\w-]+\.(?:png|ogg|wav|mp4|webm|md))$/i.test(name))return send(404,'text/plain','404');
       const file=path.join(__dirname,name);
       if(!fs.existsSync(file))return send(404,'text/plain','404');
-      const type={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',json:'application/json',css:'text/css',png:'image/png',wav:'audio/wav',ogg:'audio/ogg',md:'text/plain; charset=utf-8'};
+      const type={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',json:'application/json',css:'text/css',png:'image/png',wav:'audio/wav',ogg:'audio/ogg',mp4:'video/mp4',webm:'video/webm',md:'text/plain; charset=utf-8'};
       send(200,type[path.extname(name).slice(1)],fs.readFileSync(file));
     }catch{if(!res.headersSent)send(500,'text/plain','讀取失敗');}
   });

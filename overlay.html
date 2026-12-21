@@ -5,9 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MuWish</title>
 <style>
-html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+body{display:grid;place-items:center}
+main{position:relative;width:min(100vw,calc(100vh * 16 / 9));aspect-ratio:16/9}
+main video,#stage{position:absolute;inset:0;width:100%;height:100%;display:block}
+main video{object-fit:cover;pointer-events:none}#dust{opacity:.35}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
-#stage{display:block;width:100%;height:100%} [hidden]{display:none!important}
+[hidden]{display:none!important}
 #stage g{transform-origin:0 0;transform-box:view-box}#live-paper{width:100%;height:100%;display:block}
 #memorial{font:48px "DFKai-SB","KaiTi",serif;fill:#50372e;stroke:#f5e6c7;stroke-width:7;paint-order:stroke;stroke-linejoin:round}
 </style>
@@ -17,6 +21,7 @@ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);m
 </head>
 <body><main aria-label="公開祈願場景">
 <h1>MuWish</h1>
+<video id="backdrop" src="assets/scene/background.mp4" width="1920" height="1080" autoplay muted loop playsinline aria-hidden="true"></video>
 <svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" aria-labelledby="scene-title">
 <title id="scene-title">沐玖的祈願架與送籤的啾桃</title>
 <g id="rack"></g><g id="hung"></g>
@@ -46,6 +51,8 @@ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);m
   <g id="mouth"></g>
 </g>
 <text id="memorial" x="740" y="1040" text-anchor="middle" hidden></text>
-</svg></main></body>
+</svg>
+<video id="dust" src="assets/scene/dust.webm" width="1920" height="1080" autoplay muted loop playsinline aria-hidden="true"></video>
+</main></body>
 </html>
 

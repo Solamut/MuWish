@@ -5,8 +5,7 @@ import { Action, Panel, Field, Check, Disclosure, row } from './fields'
 import { previewScene } from './media'
 
 const fields = [
-  ['x','左側 X',0,1290], ['y','頂端 Y',0,900], ['width','寬度',80,1370], ['height','高度',160,1080],
-  ['rows','列數（0 自動）',0,100], ['cols','欄數（0 自動）',0,100], ['spacing','間距 px',0,40,'any'],
+  ['cols','欄數（0 自動）',0,100], ['spacing','間距 px',0,40,'any'],
   ['angle','角度 ±°',0,3,0.1], ['overlap','水平重疊 %',0,12,0.1],
 ]
 function configFor(values) {
@@ -53,7 +52,7 @@ function Rack({app, mask}) {
     <p className="text-sm text-muted-foreground">{info}</p>
     <Disclosure className="border-t" label="調整掛架">
       <form ref={form} noValidate onSubmit={apply} className="grid gap-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{fields.map(([name,label,min,max,step]) =>
+        <div className="grid grid-cols-2 gap-3">{fields.map(([name,label,min,max,step]) =>
           <Field key={name} id={'layout-' + name} label={label}><Input type="number" id={'layout-' + name} name={name}
             min={min} max={max} step={step || 1} required value={(values || saved)[name]}
             onChange={e => setValues({...saved, ...values, [name]: e.target.value})}/></Field>)}</div>

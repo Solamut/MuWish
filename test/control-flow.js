@@ -171,13 +171,21 @@ async function overlayModes(root,base){
     poll(){this.running=true;this.snapshot=this.synchronize();clients.push(this);}
   }
   const node={toggleAttribute(){},removeAttribute(){},replaceChildren(){},remove(){}};
-  const document={addEventListener(){},getElementById:()=>node};
+  const motion=new EventTarget();motion.matches=true;
+  const video=()=>({paused:false,pause(){this.paused=true;},async play(){this.paused=false;}});
+  const videos={backdrop:video(),dust:video()};
+  const document={addEventListener(){},getElementById:id=>videos[id] || node};
   vm.runInNewContext(fs.readFileSync(path.join(root,'overlay.js'),'utf8'),{
-    document,window:win,location,matchMedia:()=>({matches:false}),cancelAnimationFrame(){},
+    document,window:win,location,matchMedia:()=>motion,cancelAnimationFrame(){},
     WishAPI:{...api,Client:Viewer},WishScene:{image:()=>node},WishPaper:{Sheet:class{reset(){}}},
     WishSound:class{silence(){}}
   },{filename:'overlay.js'});
   await clients[0].snapshot;
+  for(const v of Object.values(videos)){assert.equal(v.autoplay,false);assert(v.paused);}
+  for(const reduced of [false,true]){
+    motion.matches=reduced;motion.dispatchEvent(new Event('change'));
+    for(const v of Object.values(videos)){assert.equal(v.autoplay,!reduced);assert.equal(v.paused,reduced);}
+  }
   assert.equal(clients[0].mode,'test');
   for(const hash of ['#test','','#test']){
     location.hash=hash;win.dispatchEvent(new Event('hashchange'));
