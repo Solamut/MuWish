@@ -9,7 +9,6 @@
   const mouthFrames=['carry',...Array.from({length:34},(_,i)=>'open-'+(i+1)),'release'];
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const backdrop=el('backdrop'),dust=el('dust');
-  let dustPulse;
   let state,run,frame=0,suppressed,layoutKey,paperKey,lastDraft,previousPhase,fetching=false,epoch=0,blankUrl;
   function cancel(){
     cancelAnimationFrame(frame);frame=0;run=null;sound.silence();incoming.remove();
@@ -79,10 +78,7 @@
   function cue(name,threshold,t,enabled){
     if(t<threshold || !enabled || run.sounds.has(name))return;
     run.sounds.add(name);
-    if(t-threshold<600){
-      soundAt(name);
-      if(name==='hang')dustPulse=dust.animate([{opacity:.35},{opacity:.75,offset:.2},{opacity:.35}],{duration:2000,easing:'ease-out'});
-    }
+    if(t-threshold<600)soundAt(name);
   }
   function drawSparks(particles){
     const used={dot:0,petal:0};
@@ -187,7 +183,6 @@
   }
   function leave(){
     if(run)suppressed=run.animation.animationId;
-    dustPulse?.cancel();
     cancel();
   }
   function syncMotion(){

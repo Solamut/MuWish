@@ -165,6 +165,9 @@ async function controlFlow(root,original,thumb,base){
   }finally{app.stop();}
 }
 async function overlayModes(root,base){
+  const html=fs.readFileSync(path.join(root,'overlay.html'),'utf8'),source=fs.readFileSync(path.join(root,'overlay.js'),'utf8');
+  assert.match(html,/<video id="backdrop"[^>]*><\/video>\s*<video id="dust"[^>]*><\/video>\s*<svg id="stage"/);
+  assert.match(html,/#dust\{opacity:\.35\}/);assert.doesNotMatch(source,/dust\.animate/);
   const api=browserAPI(root,base),win=new EventTarget(),location={hash:'#mode=test'};
   const clients=[];
   class Viewer extends api.Client {
@@ -175,7 +178,7 @@ async function overlayModes(root,base){
   const video=()=>({paused:false,pause(){this.paused=true;},async play(){this.paused=false;}});
   const videos={backdrop:video(),dust:video()};
   const document={addEventListener(){},getElementById:id=>videos[id] || node};
-  vm.runInNewContext(fs.readFileSync(path.join(root,'overlay.js'),'utf8'),{
+  vm.runInNewContext(source,{
     document,window:win,location,matchMedia:()=>motion,cancelAnimationFrame(){},
     WishAPI:{...api,Client:Viewer},WishScene:{image:()=>node},WishPaper:{Sheet:class{reset(){}}},
     WishSound:class{silence(){}}

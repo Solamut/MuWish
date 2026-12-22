@@ -213,6 +213,54 @@ async function checkMigration(){
   }
   ok('v1 live/test manifests and backup upgrade: formerly private wishes deliver publicly, deleted rows and subsequent hidden choices persist');
 }
+async function checkRackMigration(){
+  const Core=require('../core'),s=Core.fresh('live'),root=path.join(data,'old-rack');
+  const disk=new Storage(root,s.eventId),store={...fakeStore,store:{event_live:s.eventId}};
+  Core.apply(s,{op:'import',csv:'nickname,wish\nA,1\nB,2\nC,3\nD,4',confirm:true});
+  Object.assign(s.layout,{x:60,y:100,width:680,height:900,rows:4,cols:1,spacing:5});
+  const ink={left:.1,top:.2,right:.85,bottom:.95};
+  s.cards=s.wishes.map((w,i)=>{
+    const slot=s.slots[i]={...s.slots[i],x:400,y:140+i*160,row:i};
+    const name=w.cardId+'-v1.png',originalRef='cards/'+name,thumbRef='thumbs/'+name;
+    fs.writeFileSync(path.join(disk.dir,originalRef),original);fs.writeFileSync(path.join(disk.dir,thumbRef),thumb);
+    w.status='committed';
+    return {cardId:w.cardId,wishId:w.wishId,contentVersion:1,originalRef,thumbRef,slot,slotId:slot.slotId,
+      inkBounds:ink,presentationStatus:'hung',layoutRevision:s.layoutRevision};
+  });
+  s.phase='READY_FINISH';s.locked=true;
+  disk.save(s,null,true);
+  const zip=disk.backup(s,randomUUID());
+  function checkRack(state){
+    assert.deepEqual(state.layout,{...Layout.defaults,cols:1,spacing:5});assert(state.locked);
+    assert.equal(state.slots.length,3);assert.equal(state.layoutRevision,s.layoutRevision+1);
+    const used=[];
+    for(const [i,c] of state.cards.entries()){
+      assert.deepEqual(c.inkBounds,ink);assert.equal(c.cardId,s.cards[i].cardId);
+      assert.equal(c.layoutRevision,state.layoutRevision);
+      if(i<3){
+        const slot=state.slots[i];
+        assert.equal(slot.y,Layout.hangY(i,slot.x));
+        assert.deepEqual(c.slot,Layout.place(state.slots,used,ink,state.layout));assert.equal(c.slotId,slot.slotId);
+        assert.equal(c.presentationStatus,'hung');used.push(c);
+      }else{
+        assert.equal(c.slot,null);assert.equal(c.slotId,null);assert.equal(c.presentationStatus,'pending');
+        assert.equal(state.wishes[i].status,'pending');assert.equal(state.phase,'WAIT_NEXT');
+      }
+    }
+  }
+  process.env.MUWISH_DATA_DIR=root;
+  try{
+    plugin.init({dir,store});await claim();
+    const loaded=await snap();checkRack(loaded);assert.equal(loaded.rev,s.rev+1);
+    assert.deepEqual(disk.load().cards,loaded.cards);
+    await plugin.destroy();plugin.init({dir,store});sessionId=null;await claim();
+    const reopened=await snap();assert.equal(reopened.rev,loaded.rev);assert.deepEqual(reopened.cards,loaded.cards);
+    await post('restoreBackup',{uploadId:await upload(fs.readFileSync(zip)),confirm:true});checkRack(await snap());
+  }finally{
+    await plugin.destroy();process.env.MUWISH_DATA_DIR=data;sessionId=null;
+  }
+  ok('old rack on load and restore: beam placement, ink bounds, pending overflow and stable reopen');
+}
 async function main(){
   const resources=require('./pages').checkPages(dir);
   ok('both HTML entries, local scripts/styles/fonts, resource paths, DOM IDs and labels');
@@ -231,26 +279,39 @@ async function main(){
   assert.deepEqual(parseCSV('暱稱,願望,隱藏\n甲,海,1\n乙,山,no\n丙,川,\n丁,林,未知').rows.map(w=>w.hidden),[true,false,false]);
   assert.deepEqual(parseCSV(wishesCSV([row,mixed.rows[0]])).rows.map(w=>w.hidden),[false,true]);
   ok('CSV BOM, quotes, multiline, optional visibility, ignored legacy columns, duplicates and Unicode length');
-  const a={x:236,y:533,width:501,height:354};
+  const a=Layout.area();
+  assert.deepEqual([a.x,a.x+a.width],[236,737]);
+  assert.equal(a.y,Math.floor(Layout.hangY(0,a.x)));
+  assert.deepEqual([0,1,2].map(row=>[Layout.hangY(row,230),Layout.hangY(row,710)]),
+    [[520,578],[648,686],[780,795]]);
+  const height=Layout.plan(1)[0].height;
+  assert.equal(height,Layout.hangY(1,737)-Layout.hangY(0,737)-4);
+  assert(Math.abs(a.y+a.height-Layout.hangY(2,a.x+a.width)-height)<2);
   const legacy=Layout.configure({x:-10,y:0,width:680,height:900,rows:1,cols:1});
   assert.deepEqual(legacy,{...Layout.defaults,...a,rows:3,cols:1});
   assert.deepEqual(Layout.defaults,require('../theme.json').rack);
   assert.equal(Layout.capacity(legacy),3);assert.throws(()=>Layout.plan(4,legacy),/容量/);
   assert.equal(Layout.capacity(Layout.defaults),100);assert.equal(Layout.capacity({cols:40}),100);
-  for(let n=1;n<=100;n++){
-    const o=Layout.defaults,slots=Layout.plan(n,o,'fixed'),used=[];
-    assert.deepEqual(slots,Layout.plan(n,o,'fixed'));assert.equal(slots.length,n);
+  const edge=Layout.plan(1,{angle:0})[0];
+  edge.x=a.x+a.width-edge.width*.48;edge.y=Layout.hangY(0,edge.x);
+  const shifted=Layout.place([edge],[],Layout.full,Layout.defaults);
+  assert.equal(shifted.x,edge.x-edge.width*.04);assert(Math.abs(shifted.y-Layout.hangY(0,shifted.x))<.01);
+  for(const seed of ['fixed',21])for(let n=1;n<=100;n++){
+    const o=Layout.defaults,slots=Layout.plan(n,o,seed),used=[];
+    assert.deepEqual(slots,Layout.plan(n,o,seed));assert.equal(slots.length,n);
     const ink={left:.11,top:.05,right:.9,bottom:.91};
     for(const s of slots){
       assert(s.row>=0 && s.row<3);
-      assert(s.y>=a.y+s.row*118 && s.y<a.y+s.row*118+3);
+      assert(Math.abs(s.y-Layout.hangY(s.row,s.x))<.01);
       const outline=Layout.polygon(s),b=Layout.box(outline);
+      if(s.row<2)assert(b.bottom<Layout.hangY(s.row+1,s.x));
       assert(b.left>=a.x-.0001 && b.right<=a.x+a.width+.0001 && b.top>=a.y-.0001 && b.bottom<=a.y+a.height+.0001);
       assert(Math.abs(s.rotation)<=3);assert(Math.abs(s.width/s.height-5/9)<1e-9);
       for(const u of used){
         const other=Layout.box(Layout.polygon(u.slot));
-        if(u.slot.row!==s.row)assert(other.bottom<=b.top+.001);
-        else assert(Math.min(b.right,other.right)-Math.max(b.left,other.left)<=s.width*.12+.001);
+        const overlap=Math.min(b.right,other.right)-Math.max(b.left,other.left);
+        if(u.slot.row===s.row)assert(overlap<=s.width*.12+.001);
+        else if(overlap>0)assert(other.bottom<=b.top+.001);
         assert(!Layout.intersects(Layout.polygon(s,ink),Layout.polygon(u.slot,ink)));
       }
       assert(Layout.fits(s,ink,used,o));used.push({slot:s,inkBounds:ink});
@@ -293,6 +354,7 @@ async function main(){
   ok('timeline branches, cord settle, deterministic limited particles and continuous world-space mouth release');
   checkPlanGrowth();
   await checkMigration();
+  await checkRackMigration();
   plugin.init({dir,store:fakeStore});
   await claim();await post('claimWriter',{sessionId:undefined},409);
   await expect(api('POST',{op:'settings',role:'overlay',sessionId,settings:{mute:true}}),409);

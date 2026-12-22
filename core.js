@@ -51,6 +51,29 @@ function replan(s,count=plannedCount(s)) {
   s.slots=Layout.plan(count,s.layout,s.eventId);
   s.layoutRevision++;
 }
+const hungCards=s=>s.cards.filter(c=>c.slot && !c.deleted);
+function rehang(s,hung) {
+  const placed=[];
+  for(const c of hung){
+    c.slot=Layout.place(s.slots,placed,c.inkBounds,s.layout,null);
+    c.slotId=c.slot?.slotId??null;c.layoutRevision=s.layoutRevision;
+    if(c.slot)placed.push(c);
+    else {
+      c.presentationStatus='pending';
+      const w=wish(s,c.wishId);
+      if(w?.status==='committed')w.status='pending';
+    }
+  }
+  return placed.length===hung.length;
+}
+function migrateLayout(s) {
+  if(['x','y','width','height','rows'].every(k=>s.layout?.[k]===Layout.defaults[k]))return false;
+  s.layout=Layout.configure(s.layout);
+  replan(s,Math.min(plannedCount(s),Layout.capacity(s.layout)));
+  rehang(s,hungCards(s));
+  if(['WAIT_NEXT','READY_FINISH'].includes(s.phase))idleAfter(s);
+  return true;
+}
 function updatePlan(s) {
   if(s.locked || s.animation)return;
   const target=Math.min(plannedCount(s),Layout.capacity(s.layout));
@@ -83,7 +106,7 @@ function migrateV1(s){
     delete w.approval;delete w.consent;
     w.flags=(w.flags || []).filter(flag=>flag!=='缺同意欄' && flag!=='同意值不明');
   }
-  if(plannedCount(s)!==s.slots.length)updatePlan(s);
+  if(!migrateLayout(s) && plannedCount(s)!==s.slots.length)updatePlan(s);
   if(['WAIT_NEXT','READY_FINISH'].includes(s.phase))idleAfter(s);
   s.schemaVersion=2;
 }
@@ -112,7 +135,7 @@ function settle(s) {
   if(a.kind==='delivery')s.phase='DRAWING';
   else {
     const c=findCard(s,a.cardId);
-    if(c)c.presentationStatus='hung';
+    if(c?.slot)c.presentationStatus='hung';
     if(s.retrieval)finishRetrieve(s);
     else {
       const next=wish(s,a.nextWishId);
@@ -327,13 +350,9 @@ function apply(s,b,d,now=Date.now()) {
       need(!s.animation,'請先結束演出');
       if(b.config){
         need(!s.locked || b.confirm===true,'掛架已鎖定，請確認重排');
-        const hung=s.cards.filter(c=>c.slot && !c.deleted);need(!hung.length || b.confirm===true,'重排會移動掛籤，請確認');
+        const hung=hungCards(s);need(!hung.length || b.confirm===true,'重排會移動掛籤，請確認');
         try{s.layout=Layout.configure({...s.layout,...b.config});replan(s);}catch(e){fail(400,e.message);}
-        const placed=[];
-        for(const c of hung){
-          const slot=Layout.place(s.slots,placed,c.inkBounds,s.layout,null);
-          need(slot,'此布局會遮住筆跡');c.slot=slot;c.slotId=slot.slotId;c.layoutRevision=s.layoutRevision;placed.push(c);
-        }
+        need(rehang(s,hung),'此布局會遮住筆跡');
       }
       if(b.locked!==undefined){check(typeof b.locked==='boolean','鎖定值錯誤');s.locked=b.locked;}break;
     }
@@ -346,7 +365,7 @@ function apply(s,b,d,now=Date.now()) {
     }
     case 'finish':case 'seal':
       need(s.phase!=='SEALED' && b.confirm===true,'請確認封存');
-      if(s.animation){const c=findCard(s,s.animation.cardId);if(c)c.presentationStatus='hung';s.animation=null;}
+      if(s.animation){const c=findCard(s,s.animation.cardId);if(c?.slot)c.presentationStatus='hung';s.animation=null;}
       if(s.retrieval)finishRetrieve(s);
       setActive(s,null);s.phase='SEALED';s.finalizedAt=new Date(now).toISOString();break;
     case 'reopen':need(s.phase==='SEALED','活動尚未封存');s.finalizedAt=null;idleAfter(s);break;
@@ -354,5 +373,5 @@ function apply(s,b,d,now=Date.now()) {
   }
   return ctx;
 }
-module.exports={fresh,migrateV1,newDraft,apply,tick,project,active,displayed,edits,visible,fail,check,need,id,inkBounds};
+module.exports={fresh,migrateV1,migrateLayout,newDraft,apply,tick,project,active,displayed,edits,visible,fail,check,need,id,inkBounds};
 

@@ -3,7 +3,15 @@
   else root.WishLayout = factory();
 })(globalThis, function () {
   'use strict';
-  function area(){return {x:236,y:533,width:501,height:354};}
+  // Bottom edges in rack.png, measured at x=230 and x=710.
+  const beams=[[384,442],[512,550],[644,659]];
+  function hangY(row,x){
+    const [left,right]=beams[row];
+    return 139+left+(right-left)*(x-230)/480-3;
+  }
+  const cardHeight=Math.min(hangY(1,737)-hangY(0,737),hangY(2,737)-hangY(1,737))-4;
+  // Round out the first anchor at the left post and the last tilted corner at the right.
+  function area(){return {x:236,y:520,width:501,height:380};}
   const defaults = {...area(),rows:3,cols:0,spacing:3,angle:3,overlap:0.08};
   const limits = {cols:[0,100],spacing:[0,40],angle:[0,3],overlap:[0,.12]};
   function configure(input = {}) {
@@ -27,19 +35,28 @@
     const o = configure(input);
     if (!Number.isInteger(count) || count<0 || count>100) throw Error('掛點數應為 0 至 100');
     if (!count) return [];
-    const radians = o.angle*Math.PI/180, ex = 1+3.6*Math.sin(radians), ey = 1.8+Math.sin(radians);
+    const radians = o.angle*Math.PI/180, ex = 1+3.6*Math.sin(radians);
     if (count>capacity(o)) throw Error('行列容量不足');
-    const cols=o.cols || Math.ceil(count/o.rows), pitch=o.height/o.rows;
-    const baseWidth=Math.min(o.height/6.8,(pitch-o.spacing)/ey);
+    const cols=o.cols || Math.ceil(count/o.rows),baseWidth=cardHeight/1.8;
     const baseStep=(ex-o.overlap)*baseWidth+o.spacing;
     const scale=Math.min(1,o.width/(baseWidth*ex+(cols-1)*baseStep));
     const width=baseWidth*scale,step=baseStep*scale;
-    return Array.from({length:count},(_,i)=>{
+    const slots=Array.from({length:count},(_,i)=>{
       const row=Math.floor(i/cols), col=i%cols, length=Math.min(cols,count-row*cols);
-      return {slotId:i+1,row,col,z:i+1,x:o.x+o.width/2+(col-(length-1)/2)*step,
-        y:o.y+row*pitch+width*Math.sin(radians)/2,width,height:width*1.8,
+      const x=o.x+o.width/2+(col-(length-1)/2)*step;
+      return {slotId:i+1,row,col,z:i+1,x,y:hangY(row,x),width,height:width*1.8,
         rotation:angleFor(seed,i)*o.angle,scale:width/1000,anchor:[.5,0]};
     });
+    // Staggered or overlapping columns can bring tilted corners on adjacent beams together.
+    const bounds=slots.map(s=>box([...polygon(s),[s.x-width/2,s.y],[s.x+width/2,s.y+s.height]]));
+    for(let i=cols;i<count;i++){
+      const lower=slots[i],above=lower.row*cols;
+      for(let j=above-cols;j<above;j++){
+        const a=bounds[j],b=bounds[i];
+        if(a.bottom>b.top && a.right>b.left && a.left<b.right)slots[j].rotation=lower.rotation=0;
+      }
+    }
+    return slots;
   }
   const full = {left:0,top:0,right:1,bottom:1};
   const safe = {left:.12,top:0,right:.88,bottom:1};
@@ -79,11 +96,12 @@
   function place(slots,used,ink,o,preferred,shrink=1) {
     const candidates=slots.filter(s=>(!preferred || s.slotId===preferred) && !used.some(c=>c.slot.slotId===s.slotId));
     for (const base of candidates) for (const rotation of [base.rotation,0]) for(const shift of [0,-.04,.04]) {
-      const s={...base,x:base.x+base.width*shift,rotation,width:base.width*shrink,height:base.height*shrink,scale:base.scale*shrink};
+      const x=base.x+base.width*shift;
+      const s={...base,x,y:hangY(base.row,x),rotation,width:base.width*shrink,height:base.height*shrink,scale:base.scale*shrink};
       if (fits(s,ink,used,o)) return s;
     }
     return null;
   }
-  return {defaults,configure,area,capacity,plan,polygon,box,intersects,fits,place,full,safe};
+  return {defaults,configure,area,hangY,capacity,plan,polygon,box,intersects,fits,place,full,safe};
 });
 

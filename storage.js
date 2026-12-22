@@ -2,7 +2,7 @@
 const fs=require('node:fs'), path=require('node:path'), {randomUUID}=require('node:crypto');
 const {crc32,writeZip,readZip}=require('./zip');
 const {wishesCSV}=require('./csv');
-const {migrateV1}=require('./core');
+const {migrateV1,migrateLayout}=require('./core');
 const uuidPattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const uuid=new RegExp('^'+uuidPattern+'$','i');
 const imageRef=new RegExp('^(cards|thumbs)/('+uuidPattern+')-v([1-9][0-9]{0,8})\\.png$');
@@ -59,6 +59,15 @@ class Storage {
     for(const name of ['drafts','cards','thumbs','media','checkpoints','exports','uploads','backups']) fs.mkdirSync(path.join(this.dir,name),{recursive:true});
   }
   load() {
+    const s=this.readManifest();
+    if(s.schemaVersion===2 && migrateLayout(s)){
+      this.layoutUpgrade=true;
+      // An outstanding stroke must replay at its original revision before the upgrade is saved.
+      if(!this.journal().some(entry=>entry.rev>s.rev))this.save(s,null,true);
+    }
+    return s;
+  }
+  readManifest() {
     const file=path.join(this.dir,'manifest.json');
     for(const name of ['manifest.json','checkpoints/latest.json','checkpoints/previous.json']){
       try {
@@ -73,6 +82,7 @@ class Storage {
     throw this.loadError || Error('找不到可用的活動檢查點');
   }
   save(s,draft,checkpoint) {
+    if(this.layoutUpgrade){s.rev++;checkpoint=true;this.layoutUpgrade=false;}
     if(draft) {
       const body=JSON.stringify(draft), base=path.join(this.dir,'drafts',draft.wishId);
       writeFile(base+'-r'+draft.draftRevision+'.json',body);
@@ -192,6 +202,7 @@ class Storage {
     });
     validateState(state,next.dir);
     migrateV1(state);
+    migrateLayout(state);
     state.eventId=newId; state.mode=mode; state.receipts={}; state.strokeReceipts={}; state.rev++;
     next.save(state,null,true);
     return next;

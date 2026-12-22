@@ -1,7 +1,7 @@
 {
   "version": 1,
   "stage": {"width":1920,"height":1080},
-  "rack": {"x":236,"y":533,"width":501,"height":354,"rows":3,"cols":0,"spacing":3,"angle":3,"overlap":0.08},
+  "rack": {"x":236,"y":520,"width":501,"height":380,"rows":3,"cols":0,"spacing":3,"angle":3,"overlap":0.08},
   "writing": {"x":960,"y":230,"width":350,"height":630},
   "focus": {"x":960,"y":177,"scale":1.16},
   "reserve": {"x":1370,"y":0,"width":550,"height":1080},
