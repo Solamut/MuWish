@@ -28,12 +28,8 @@ function DrawingOptions({app}) {
     <Check id="auto-stamp" label="自動蓋章" disabled={!app.ready} checked={!!d?.autoStamp} onCheckedChange={auto => edit('stamp', {auto})}/>
     <Field id="image-file" label="匯入圖片（PNG／JPEG）"><Input type="file" id="image-file" accept="image/png,image/jpeg" disabled={!app.ready}
       onChange={e => { const file = e.target.files[0]; e.target.value = ''; if (file) attachImage(app, file) }}/></Field>
-    <fieldset className="min-w-0 space-y-3 rounded-md border p-3"><legend>指定掛點與尺寸</legend>
-      <Field id="slot" label="掛點"><FieldSelect id="slot" ref={slot} value={app.slot || 'auto'} onValueChange={value => { app.slot = value === 'auto' ? '' : value; app.emit() }}>
-        <SelectItem value="auto">自動選擇</SelectItem>{app.slots.map(slot => <SelectItem key={slot.slotId} value={String(slot.slotId)}>掛點 {slot.slotId}</SelectItem>)}</FieldSelect></Field>
-      <Field id="shrink" label="信籤大小"><FieldSelect id="shrink" value={app.shrink} onValueChange={value => { app.shrink = value; app.emit() }}>
-        <SelectItem value="1">原尺寸</SelectItem><SelectItem value=".85">85%</SelectItem><SelectItem value=".7">70%</SelectItem><SelectItem value=".5">50%</SelectItem></FieldSelect></Field>
-    </fieldset>
+    <Field id="slot" label="指定掛點"><FieldSelect id="slot" ref={slot} value={app.slot || 'auto'} onValueChange={value => { app.slot = value === 'auto' ? '' : value; app.emit() }}>
+      <SelectItem value="auto">自動選擇</SelectItem>{app.slots.map(slot => <SelectItem key={slot.slotId} value={String(slot.slotId)}>掛點 {slot.slotId}</SelectItem>)}</FieldSelect></Field>
   </section>
 }
 function ShowOptions({app}) {

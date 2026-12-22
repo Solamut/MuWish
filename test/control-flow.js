@@ -132,6 +132,7 @@ async function controlFlow(root,original,thumb,base){
     assert(!app.busy);await ok(commitShortcut(shortcut,false,app));
     assert.equal(app.state.cards.length,1);assert(!Object.hasOwn(lastCommit,'slotId'));
     const hung=(await publicState()).cards;assert.equal(hung.length,1);assert.equal(hung[0].cardId,app.roster.rows[0].cardId);
+    assert.deepEqual(hung[0].slot,app.state.slots[0]);assert(!Object.hasOwn(lastCommit,'shrink'));
     assert.deepEqual(pngs,[[1000,1800],[200,360]]);
     assert(ops.indexOf('strokes')<ops.indexOf('uploadChunk') && ops.indexOf('uploadChunk')<ops.indexOf('commit'));
     await ok(app.skipAnimation());assert.equal(app.state.phase,'WAIT_NEXT');assert(app.showNext);
@@ -155,9 +156,9 @@ async function controlFlow(root,original,thumb,base){
     assert.equal(app.alert,storageWarning);assert(app.ready && app.showReconnect);
     storageWarning='';await ok(app.reconnect());
     const slot=app.slots[0].slotId;
-    app.slot=String(slot);app.shrink='.85';app.moreOpen=false;pendingCommit=true;
-    await app.commit();assert.equal(lastCommit.slotId,slot);assert.equal(lastCommit.shrink,.85);
-    assert(app.moreOpen && app.focusSlot);assert.equal(app.slot,'');assert.equal(app.shrink,'1');
+    app.slot=String(slot);app.moreOpen=false;pendingCommit=true;
+    await app.commit();assert.equal(lastCommit.slotId,slot);
+    assert(app.moreOpen && app.focusSlot);assert.equal(app.slot,'');
     pendingCommit=false;
     const other=new api.Client('control','test');await other.claim(true);await app.client.refresh();
     assert(app.alert && app.writerConflict && !app.showReconnect);

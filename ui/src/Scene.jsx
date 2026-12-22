@@ -5,14 +5,13 @@ import { Action, Panel, Field, Check, Disclosure, row } from './fields'
 import { previewScene } from './media'
 
 const fields = [
-  ['cols','欄數（0 自動）',0,100], ['spacing','間距 px',0,40,'any'],
-  ['angle','角度 ±°',0,3,0.1], ['overlap','水平重疊 %',0,12,0.1],
+  ['spacing','間距 px',0,40,'any'], ['angle','角度 ±°',0,3,0.1],
 ]
 function configFor(values) {
   const config = {}
   for (const [name] of fields) {
     if (values[name] === '') throw Error('請檢查掛架數值範圍')
-    config[name] = Number(values[name]) / (name === 'overlap' ? 100 : 1)
+    config[name] = Number(values[name])
   }
   return WishLayout.configure(config)
 }
@@ -22,7 +21,7 @@ function Rack({app, mask}) {
   const [draft, setDraft] = useState(null), [info, setInfo] = useState('正在讀取掛架。')
   const values = draft?.revision === revision ? draft.values : null
   const setValues = values => setDraft(values && {revision, values})
-  const saved = Object.fromEntries(fields.map(([name]) => [name, s ? s.layout[name] * (name === 'overlap' ? 100 : 1) : '']))
+  const saved = Object.fromEntries(fields.map(([name]) => [name, s?.layout[name] ?? '']))
   useEffect(() => {
     if (!s || app.live) return
     let cancelled = false
@@ -48,7 +47,7 @@ function Rack({app, mask}) {
     })
   }
   return <>
-    <svg ref={preview} className="aspect-video w-full max-w-lg rounded-sm border border-wood bg-secondary" viewBox="0 0 1920 1080" role="img" aria-label="掛點、信籤與內容保護範圍"/>
+    <svg ref={preview} className="aspect-video w-full max-w-lg rounded-sm border border-wood bg-secondary" viewBox="0 0 1920 1080" role="img" aria-label="掛點、信籤與書寫範圍"/>
     <p className="text-sm text-muted-foreground">{info}</p>
     <Disclosure className="border-t" label="調整掛架">
       <form ref={form} noValidate onSubmit={apply} className="grid gap-4">
@@ -89,7 +88,7 @@ export function Scene({app}) {
   useEffect(() => { setMemorial(s?.memorial || '') }, [s?.eventId, s?.memorial])
   useEffect(() => { if (s) app.services.sound.configure(s.settings) }, [s?.settings])
   return <Panel><section aria-labelledby="scene-title" className="grid gap-3">
-    <div className={row + ' justify-between'}><h3 id="scene-title">場景預覽</h3><Check id="protect" label="顯示保護區" checked={mask} onCheckedChange={setMask}/></div>
+    <div className={row + ' justify-between'}><h3 id="scene-title">場景預覽</h3><Check id="protect" label="顯示書寫範圍" checked={mask} onCheckedChange={setMask}/></div>
     <Rack app={app} mask={mask}/>
     <Disclosure className="border-t" label="播放音量">
       {Object.entries(sounds).map(([name,label]) => <Volume key={name} app={app} name={name} label={label}/>)}

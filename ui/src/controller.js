@@ -27,7 +27,6 @@ export class Controller {
   version = 0
   listeners = new Set()
   roster = new Roster()
-  shrink = '1'
   slot = ''
 
   constructor(services, mode) {
@@ -228,19 +227,18 @@ export class Controller {
     return this.run(async () => {
       const s = this.state, wish = this.current
       if (!wish || !this.drawing || !s.draft || s.draft.publicPaused) throw Error('目前無法掛籤')
-      const fields = {wishId: wish.wishId, cardId: wish.cardId, draftRevision: s.draft.draftRevision, shrink: Number(this.shrink)}
+      const fields = {wishId: wish.wishId, cardId: wish.cardId, draftRevision: s.draft.draftRevision}
       if (this.slot) fields.slotId = Number(this.slot)
       const images = await this.services.cardImages(s, wish, this.client)
       this.inform('正在保存原圖與縮圖…')
       fields.originalUpload = await this.client.upload(images.original)
       fields.thumbUpload = await this.client.upload(images.thumb)
       const result = await this.command('commit', fields)
-      this.shrink = '1'
       this.slot = ''
       if (result.pending) {
         this.moreOpen = true
         this.focusSlot = true
-        this.problem('已保存待掛稿。請縮小、指定空位或確認重新排版後再掛。')
+        this.problem('已保存待掛稿。請指定空位或確認重新排版後再掛。')
       } else this.inform('信籤已存檔。')
     }, true)
   }

@@ -144,6 +144,8 @@ function checkPlanGrowth(){
   };
   run('import',{csv:csvHeader+'\n甲,山,0\n乙,海,1',confirm:true});
   run('start');run('skipAnimation');commit();
+  const first=structuredClone(s.cards[0].slot);
+  assert.deepEqual(first,s.slots[0]); // A legacy commit's shrink field cannot change the size.
   const show={op:'setHidden',wishIds:[s.wishes[1].wishId],hidden:false};
   const flying=structuredClone(s);
   Core.apply(flying,show);assert.equal(flying.slots.length,1);
@@ -153,20 +155,16 @@ function checkPlanGrowth(){
   Core.apply(locked,{op:'layout',locked:true});Core.apply(locked,show);
   assert.equal(locked.slots.length,1);assert.equal(locked.layoutRevision,s.layoutRevision);
   Core.apply(s,show);assert.equal(s.slots.length,2);assert.equal(s.layoutRevision,locked.layoutRevision+1);
-  const card=s.cards[0],base=s.slots.find(slot=>slot.slotId===card.slotId);
-  assert(base);assert.equal(card.slot.slotId,base.slotId);assert.equal(card.slot.scale,base.scale*.6);
-  assert.equal(card.layoutRevision,s.layoutRevision);
+  assert.deepEqual(s.cards[0].slot,first);assert.deepEqual(s.slots[0],first);
+  assert.equal(s.cards[0].layoutRevision,s.layoutRevision);
   Core.apply(s,{...show,hidden:true});assert.equal(s.slots.length,2);
   Core.apply(s,show);run('next');run('skipAnimation');assert.equal(commit().result.pending,false);
   run('skipAnimation');
-  const before=structuredClone(s),place=Layout.place;
-  try{
-    Layout.place=(slots,used,...args)=>used.length?null:place(slots,used,...args);
-    run('import',{csv:csvHeader+'\n丙,川,0',confirm:true});
-  }finally{Layout.place=place;}
-  assert.equal(s.wishes.length,3);assert.deepEqual(s.slots,before.slots);
-  assert.deepEqual(s.cards,before.cards);assert.equal(s.layoutRevision,before.layoutRevision);
-  ok('live rack growth preserves shrink, respects animation and lock, and rolls back failed placement');
+  const second=structuredClone(s.cards[1].slot);
+  run('deleteCard',{cardId:s.cards[0].cardId});
+  run('import',{csv:csvHeader+'\n丙,川,0\n丁,雲,0',confirm:true});
+  assert.equal(s.slots.length,3);assert.equal(second.slotId,2);assert.deepEqual(s.cards[1].slot,second);
+  ok('live rack growth respects animation and lock, and keeps cards in place even with a free earlier slot');
 }
 async function checkMigration(){
   const Core=require('../core'),root=path.join(data,'upgrade');
@@ -177,6 +175,7 @@ async function checkMigration(){
       const legacy=Core.fresh(kind);
       Core.apply(legacy,{op:'import',csv:'暱稱,願望\n舊投稿,平安\n舊刪除,春日\n另一筆,晴天',confirm:true});
       legacy.schemaVersion=1;legacy.rev=8;legacy.slots=[];
+      legacy.layout.version=1;
       if(kind==='test'){legacy.layout.rows=1;legacy.layout.cols=1;}
       for(const w of legacy.wishes){
         delete w.hidden;w.approval='rejected';w.consent={read:false,display:false,export:false};
@@ -195,7 +194,7 @@ async function checkMigration(){
       assert(s.wishes.every(row=>row.hidden===false && !('approval' in row) && !('consent' in row)));
       assert.deepEqual(w.flags,['相同投稿']);assert.equal(w.wishId,legacy.wishes[0].wishId);
       assert.equal(s.slots.length,2);assert(s.wishes[1].deleted);assert.equal(disk.load().schemaVersion,2);
-      if(kind==='test')assert.deepEqual(s.slots.map(slot=>slot.row),[0,1]);
+      assert.deepEqual(s.slots,Layout.plan(2,s.layout,s.eventId));assert.equal(s.layout.version,2);
       const other=[s.wishes[2].wishId];
       await post('setHidden',{wishIds:other,hidden:true});await post('setHidden',{wishIds:other,hidden:false});
       await post('start');await post('skipAnimation');assert.equal((await snap()).activeWishId,w.wishId);
@@ -213,14 +212,17 @@ async function checkMigration(){
   }
   ok('v1 live/test manifests and backup upgrade: formerly private wishes deliver publicly, deleted rows and subsequent hidden choices persist');
 }
-async function checkRackMigration(){
-  const Core=require('../core'),s=Core.fresh('live'),root=path.join(data,'old-rack');
+async function checkRackMigration(legacyGeometry){
+  const Core=require('../core'),s=Core.fresh('live'),root=path.join(data,legacyGeometry?'old-rack':'v05-rack');
   const disk=new Storage(root,s.eventId),store={...fakeStore,store:{event_live:s.eventId}};
   Core.apply(s,{op:'import',csv:'nickname,wish\nA,1\nB,2\nC,3\nD,4',confirm:true});
-  Object.assign(s.layout,{x:60,y:100,width:680,height:900,rows:4,cols:1,spacing:5});
+  delete s.layout.version;
+  Object.assign(s.layout,{cols:0,spacing:5,overlap:.08});
+  if(legacyGeometry)Object.assign(s.layout,{x:60,y:100,width:680,height:900,rows:4,cols:1});
   const ink={left:.1,top:.2,right:.85,bottom:.95};
   s.cards=s.wishes.map((w,i)=>{
-    const slot=s.slots[i]={...s.slots[i],x:400,y:140+i*160,row:i};
+    const row=legacyGeometry?i:Math.floor(i/2),x=legacyGeometry?400:450+i%2*73;
+    const slot=s.slots[i]={...s.slots[i],x,y:legacyGeometry?140+i*160:Layout.hangY(row,x),row};
     const name=w.cardId+'-v1.png',originalRef='cards/'+name,thumbRef='thumbs/'+name;
     fs.writeFileSync(path.join(disk.dir,originalRef),original);fs.writeFileSync(path.join(disk.dir,thumbRef),thumb);
     w.status='committed';
@@ -231,21 +233,17 @@ async function checkRackMigration(){
   disk.save(s,null,true);
   const zip=disk.backup(s,randomUUID());
   function checkRack(state){
-    assert.deepEqual(state.layout,{...Layout.defaults,cols:1,spacing:5});assert(state.locked);
-    assert.equal(state.slots.length,3);assert.equal(state.layoutRevision,s.layoutRevision+1);
+    assert.deepEqual(state.layout,{...Layout.defaults,spacing:5});assert(state.locked);
+    assert.equal(state.slots.length,4);assert.equal(state.layoutRevision,s.layoutRevision+1);
+    assert.equal(state.phase,'READY_FINISH');
     const used=[];
     for(const [i,c] of state.cards.entries()){
       assert.deepEqual(c.inkBounds,ink);assert.equal(c.cardId,s.cards[i].cardId);
       assert.equal(c.layoutRevision,state.layoutRevision);
-      if(i<3){
-        const slot=state.slots[i];
-        assert.equal(slot.y,Layout.hangY(i,slot.x));
-        assert.deepEqual(c.slot,Layout.place(state.slots,used,ink,state.layout));assert.equal(c.slotId,slot.slotId);
-        assert.equal(c.presentationStatus,'hung');used.push(c);
-      }else{
-        assert.equal(c.slot,null);assert.equal(c.slotId,null);assert.equal(c.presentationStatus,'pending');
-        assert.equal(state.wishes[i].status,'pending');assert.equal(state.phase,'WAIT_NEXT');
-      }
+      const slot=state.slots[i];
+      assert.notEqual(slot.x,s.slots[i].x);assert.equal(slot.y,Layout.hangY(0,slot.x));
+      assert.deepEqual(c.slot,Layout.place(state.slots,used,ink,state.layout));assert.equal(c.slotId,slot.slotId);
+      assert.equal(c.presentationStatus,'hung');assert.equal(state.wishes[i].status,'committed');used.push(c);
     }
   }
   process.env.MUWISH_DATA_DIR=root;
@@ -259,7 +257,7 @@ async function checkRackMigration(){
   }finally{
     await plugin.destroy();process.env.MUWISH_DATA_DIR=data;sessionId=null;
   }
-  ok('old rack on load and restore: beam placement, ink bounds, pending overflow and stable reopen');
+  ok((legacyGeometry?'legacy geometry':'unversioned v0.5 geometry')+' on load and restore: all cards rehung once, ink and lock preserved');
 }
 async function main(){
   const resources=require('./pages').checkPages(dir);
@@ -284,42 +282,52 @@ async function main(){
   assert.equal(a.y,Math.floor(Layout.hangY(0,a.x)));
   assert.deepEqual([0,1,2].map(row=>[Layout.hangY(row,230),Layout.hangY(row,710)]),
     [[520,578],[648,686],[780,795]]);
-  const height=Layout.plan(1)[0].height;
-  assert.equal(height,Layout.hangY(1,737)-Layout.hangY(0,737)-4);
-  assert(Math.abs(a.y+a.height-Layout.hangY(2,a.x+a.width)-height)<2);
-  const legacy=Layout.configure({x:-10,y:0,width:680,height:900,rows:1,cols:1});
-  assert.deepEqual(legacy,{...Layout.defaults,...a,rows:3,cols:1});
+  const legacy=Layout.configure({x:-10,y:0,width:680,height:900,rows:1,cols:-1,overlap:2,version:1});
+  assert.deepEqual(legacy,Layout.defaults);
   assert.deepEqual(Layout.defaults,require('../theme.json').rack);
-  assert.equal(Layout.capacity(legacy),3);assert.throws(()=>Layout.plan(4,legacy),/容量/);
-  assert.equal(Layout.capacity(Layout.defaults),100);assert.equal(Layout.capacity({cols:40}),100);
+  assert.equal(Layout.capacity({cols:1}),100);assert.throws(()=>Layout.plan(101),/100/);
   const edge=Layout.plan(1,{angle:0})[0];
   edge.x=a.x+a.width-edge.width*.48;edge.y=Layout.hangY(0,edge.x);
   const shifted=Layout.place([edge],[],Layout.full,Layout.defaults);
   assert.equal(shifted.x,edge.x-edge.width*.04);assert(Math.abs(shifted.y-Layout.hangY(0,shifted.x))<.01);
-  for(const seed of ['fixed',21])for(let n=1;n<=100;n++){
-    const o=Layout.defaults,slots=Layout.plan(n,o,seed),used=[];
-    assert.deepEqual(slots,Layout.plan(n,o,seed));assert.equal(slots.length,n);
-    const ink={left:.11,top:.05,right:.9,bottom:.91};
-    for(const s of slots){
-      assert(s.row>=0 && s.row<3);
-      assert(Math.abs(s.y-Layout.hangY(s.row,s.x))<.01);
+  const tilted={...edge,x:a.x+edge.width/2,rotation:3};
+  assert.equal(Layout.place([tilted],[],Layout.full,Layout.defaults).rotation,0);
+  const same={...shifted,row:1};
+  assert(!Layout.fits(shifted,Layout.full,[{slot:same}]));
+  assert(Layout.fits(shifted,Layout.full,[{slot:shifted,inkBounds:Layout.full}]));
+  for(const [angle,spacing,k] of [[3,3,7],[0,0,9],[3,40,5]])for(const seed of ['fixed',21]){
+    const o={angle,spacing},slots=Layout.plan(100,o,seed),used=[];
+    for(let n=0;n<=100;n++)assert.deepEqual(Layout.plan(n,o,seed),slots.slice(0,n));
+    for(const [i,s] of slots.entries()){
+      assert.equal(s.slotId,i+1);assert.equal(s.z,i+1);
+      assert.equal(s.y,Layout.hangY(s.row,s.x));
       const outline=Layout.polygon(s),b=Layout.box(outline);
       if(s.row<2)assert(b.bottom<Layout.hangY(s.row+1,s.x));
       assert(b.left>=a.x-.0001 && b.right<=a.x+a.width+.0001 && b.top>=a.y-.0001 && b.bottom<=a.y+a.height+.0001);
-      assert(Math.abs(s.rotation)<=3);assert(Math.abs(s.width/s.height-5/9)<1e-9);
+      assert(Math.abs(s.rotation)<=angle);assert.equal(s.width,53.7858833973229);assert.equal(s.height,s.width*1.8);
       for(const u of used){
-        const other=Layout.box(Layout.polygon(u.slot));
-        const overlap=Math.min(b.right,other.right)-Math.max(b.left,other.left);
-        if(u.slot.row===s.row)assert(overlap<=s.width*.12+.001);
-        else if(overlap>0)assert(other.bottom<=b.top+.001);
-        assert(!Layout.intersects(Layout.polygon(s,ink),Layout.polygon(u.slot,ink)));
+        if(u.slot.row!==s.row)assert(!Layout.intersects(outline,Layout.polygon(u.slot)));
+        else if(i<3*k)assert(Layout.box(Layout.polygon(u.slot)).right+spacing<=b.left+.0001);
       }
-      assert(Layout.fits(s,ink,used,o));used.push({slot:s,inkBounds:ink});
+      assert.deepEqual(Layout.place(slots,used,Layout.full,o),s);used.push({slot:s,inkBounds:Layout.full});
     }
-    const last=slots.filter(s=>s.row===slots.at(-1).row);
-    assert(Math.abs((last[0].x+last.at(-1).x)/2-a.x-a.width/2)<1e-6);
+    const radians=angle*Math.PI/180,margin=slots[0].width/2*Math.cos(radians)+slots[0].height*Math.sin(radians);
+    let xs=Array.from({length:k},(_,i)=>a.x+margin+i*(a.width-2*margin)/(k-1)),index=0;
+    const checkLevel=points=>{
+      for(let row=0;row<3;row++)for(const x of points){
+        if(index===slots.length)return;
+        const slot=slots[index++];assert.equal(slot.row,row);assert(Math.abs(slot.x-x)<1e-8);
+      }
+    };
+    checkLevel(xs);
+    while(index<slots.length){
+      const gaps=xs.slice(1).map((x,i)=>(xs[i]+x)/2);
+      checkLevel(gaps);xs=[...xs,...gaps].sort((a,b)=>a-b);
+    }
+    assert.deepEqual(Layout.place([...slots].reverse(),[used[0]],Layout.full,o),slots[1]);
+    assert.deepEqual(Layout.place(slots,[used[0]],Layout.full,o,slots[20].slotId),slots[20]);
   }
-  ok('all layouts 1..100, rotated bounds, overlap limits, SAT, last row and deterministic transforms');
+  ok('fixed-size rack prefixes 0..100, base spacing, midpoint order, rotated bounds, cross-row clearance and preferred slots');
   const Timeline=require('../timeline'),theme=require('../theme.json'),slot=Layout.plan(1)[0];
   const anim={start:0,kind:'hang',incoming:true,animationId:'wish-a'},k=theme.timings;
   const carried=Timeline.sample(anim,4499.999,theme,slot),released=Timeline.sample(anim,4500,theme,slot);
@@ -354,7 +362,7 @@ async function main(){
   ok('timeline branches, cord settle, deterministic limited particles and continuous world-space mouth release');
   checkPlanGrowth();
   await checkMigration();
-  await checkRackMigration();
+  await checkRackMigration(true);await checkRackMigration(false);
   plugin.init({dir,store:fakeStore});
   await claim();await post('claimWriter',{sessionId:undefined},409);
   await expect(api('POST',{op:'settings',role:'overlay',sessionId,settings:{mute:true}}),409);
@@ -413,7 +421,10 @@ async function main(){
     s=await snap();assert.equal(s.cards.length,i+1);
     if(i<99){assert.equal(s.phase,'WAIT_NEXT');await post('next');await post('skipAnimation');}
   }
-  assert.equal(s.phase,'READY_FINISH');await post('seal',{confirm:true});s=await snap();assert.equal(s.phase,'SEALED');
+  assert.equal(s.phase,'READY_FINISH');
+  await post('layout',{config:{spacing:40,cols:1,overlap:0},confirm:true});s=await snap();
+  assert.deepEqual(s.layout,{...Layout.defaults,spacing:40});assert.deepEqual(s.cards.map(c=>c.slot),s.slots);
+  await post('seal',{confirm:true});s=await snap();assert.equal(s.phase,'SEALED');
   assert.equal(new Set(s.cards.map(c=>c.slotId)).size,100);
   const last=s.cards[99];await post('retrieve',{cardId:last.cardId});s=await snap();
   await strokes(s);s=await snap();await post('commit',commitFields(s,images));await post('skipAnimation');s=await snap();

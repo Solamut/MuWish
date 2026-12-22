@@ -59,13 +59,18 @@ function checkPages(root){
         assert(entries[0][1].includes(slot),'missing shadcn component in the generated app: '+slot);
       }
       const controlIds=new Set(Array.from(entries[0][1].matchAll(/\bid:\s*([`"'])([\w-]+)\1/g),m=>m[2]));
-      for(const id of ['mode','name-mode','slot','shrink','card-list','export-kind','personal-card','more-actions']){
+      assert(!controlIds.has('shrink'));
+      for(const id of ['mode','name-mode','slot','card-list','export-kind','personal-card','more-actions']){
         assert(controlIds.has(id),'missing control ID: '+id);
       }
       assert.equal(scripts.length,0,'control scripts must be inlined');
       assert(!tags.some(([tag,a])=>tag==='link' && a.rel==='stylesheet'),'control CSS must be inlined');
       assert.match(html,/<style>[^<]*--primary:/);
-    }else assert(scripts.includes(path.join(root,'overlay.js')),page+' missing entry script');
+    }else{
+      assert(scripts.includes(path.join(root,'overlay.js')),page+' missing entry script');
+      assert.deepEqual(tags.filter(([,a])=>a.filter==='url(#bird-opacity)').map(([,a])=>a.id),['bird-png']);
+      assert.match(html,/<filter id="bird-opacity">\s*<feComponentTransfer>\s*<feFuncA type="linear" slope="1\.3"/);
+    }
     for(const style of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))css(style[1],root);
     for(const file of scripts){
       const js=fs.readFileSync(file,'utf8'),name=path.basename(file);

@@ -67,7 +67,7 @@ function rehang(s,hung) {
   return placed.length===hung.length;
 }
 function migrateLayout(s) {
-  if(['x','y','width','height','rows'].every(k=>s.layout?.[k]===Layout.defaults[k]))return false;
+  if(s.layout?.version>=Layout.defaults.version && ['x','y','width','height','rows'].every(k=>s.layout[k]===Layout.defaults[k]))return false;
   s.layout=Layout.configure(s.layout);
   replan(s,Math.min(plannedCount(s),Layout.capacity(s.layout)));
   rehang(s,hungCards(s));
@@ -79,16 +79,9 @@ function updatePlan(s) {
   const target=Math.min(plannedCount(s),Layout.capacity(s.layout));
   if(!s.cards.some(c=>!c.deleted)){replan(s,target);return;}
   if(target<=s.slots.length)return;
-  const slots=Layout.plan(target,s.layout,s.eventId),placed=[];
-  for(const c of s.cards){
-    if(!c.slot || c.deleted)continue;
-    const base=s.slots.find(slot=>slot.slotId===c.slotId),shrink=c.slot.scale/base?.scale;
-    const slot=Layout.place(slots,placed,c.inkBounds,s.layout,null,Number.isFinite(shrink) && shrink>0?shrink:1);
-    if(!slot)return;
-    placed.push({card:c,slot,inkBounds:c.inkBounds});
-  }
-  s.slots=slots;s.layoutRevision++;
-  for(const {card,slot} of placed){card.slot=slot;card.slotId=slot.slotId;card.layoutRevision=s.layoutRevision;}
+  s.slots.push(...Layout.plan(target,s.layout,s.eventId).slice(s.slots.length));
+  s.layoutRevision++;
+  for(const c of hungCards(s))c.layoutRevision=s.layoutRevision;
 }
 function batchWishes(s,ids){
   check(Array.isArray(ids) && ids.length>0 && ids.length<=100 && ids.every(id) && new Set(ids).size===ids.length,
@@ -293,11 +286,10 @@ function apply(s,b,d,now=Date.now()) {
       const old=s.cards.find(c=>c.cardId===b.cardId);
       need(!old || old.deleted || old.presentationStatus==='pending' || s.retrieval?.cardId===old.cardId,'卡片已掛定');
       check(!b.slotId || Number.isInteger(b.slotId) && s.slots.some(k=>k.slotId===b.slotId),'掛點錯誤');
-      const shrink=b.shrink??1;check(Number.isFinite(shrink) && shrink>=.4 && shrink<=1,'縮放超出範圍');
       const ink=inkBounds(d),used=s.cards.filter(c=>c.slot && !c.deleted && c!==old);
       const preferred=old?.slot?.slotId || b.slotId;
       let slot=old?.slot && Layout.fits(old.slot,ink,used,s.layout)?old.slot:null;
-      slot??=Layout.place(s.slots,used,ink,s.layout,preferred,shrink);
+      slot??=Layout.place(s.slots,used,ink,s.layout,preferred);
       const version=(old?.contentVersion || 0)+1,basename=b.cardId+'-v'+version+'.png';
       const card={cardId:b.cardId,wishId:current.wishId,contentVersion:version,originalRef:'cards/'+basename,
         thumbRef:'thumbs/'+basename,slot,slotId:slot?.slotId??null,inkBounds:ink,draftRevision:d.draftRevision,
@@ -310,7 +302,7 @@ function apply(s,b,d,now=Date.now()) {
       ctx.effects.push({ref:card.originalRef,uploadId:b.originalUpload,width:1000,height:1800},
         {ref:card.thumbRef,uploadId:b.thumbUpload,width:200,height:360});
       ctx.result={cardId:b.cardId,contentVersion:version,pending:!slot};
-      if(!slot && old?.slot){need(false,'原卡仍在原位，請縮小或確認重排後再掛');}
+      if(!slot && old?.slot){need(false,'原卡仍在原位，請確認重排後再掛');}
       if(old)s.cards[s.cards.indexOf(old)]=card;else s.cards.push(card);
       if(!slot)break;
       current.status='committed';s.activeWishId=null;
@@ -352,7 +344,7 @@ function apply(s,b,d,now=Date.now()) {
         need(!s.locked || b.confirm===true,'掛架已鎖定，請確認重排');
         const hung=hungCards(s);need(!hung.length || b.confirm===true,'重排會移動掛籤，請確認');
         try{s.layout=Layout.configure({...s.layout,...b.config});replan(s);}catch(e){fail(400,e.message);}
-        need(rehang(s,hung),'此布局會遮住筆跡');
+        need(rehang(s,hung),'掛點不足，無法放下全部信籤');
       }
       if(b.locked!==undefined){check(typeof b.locked==='boolean','鎖定值錯誤');s.locked=b.locked;}break;
     }

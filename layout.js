@@ -9,11 +9,11 @@
     const [left,right]=beams[row];
     return 139+left+(right-left)*(x-230)/480-3;
   }
-  const cardHeight=Math.min(hangY(1,737)-hangY(0,737),hangY(2,737)-hangY(1,737))-4;
+  const width=53.7858833973229,height=width*1.8; // Default 24-card size in v0.5.1.
   // Round out the first anchor at the left post and the last tilted corner at the right.
   function area(){return {x:236,y:520,width:501,height:380};}
-  const defaults = {...area(),rows:3,cols:0,spacing:3,angle:3,overlap:0.08};
-  const limits = {cols:[0,100],spacing:[0,40],angle:[0,3],overlap:[0,.12]};
+  const defaults = {...area(),version:2,rows:3,spacing:3,angle:3};
+  const limits = {spacing:[0,40],angle:[0,3]};
   function configure(input = {}) {
     const o = {...defaults};
     for (const [k,[lo,hi]] of Object.entries(limits)) {
@@ -21,10 +21,9 @@
       if (!Number.isFinite(input[k]) || input[k]<lo || input[k]>hi) throw Error('掛架參數超出範圍');
       o[k] = input[k];
     }
-    if (!Number.isInteger(o.cols)) throw Error('欄數必須是整數');
     return o;
   }
-  function capacity(o){return o.cols?Math.min(100,3*o.cols):100;}
+  function capacity(){return 100;}
   function angleFor(seed, index) {
     let hash = 2166136261;
     for (const ch of String(seed) + '/' + index) hash = Math.imul(hash ^ ch.charCodeAt(0),16777619);
@@ -34,26 +33,18 @@
   function plan(count, input, seed = 'muwish') {
     const o = configure(input);
     if (!Number.isInteger(count) || count<0 || count>100) throw Error('掛點數應為 0 至 100');
-    if (!count) return [];
-    const radians = o.angle*Math.PI/180, ex = 1+3.6*Math.sin(radians);
-    if (count>capacity(o)) throw Error('行列容量不足');
-    const cols=o.cols || Math.ceil(count/o.rows),baseWidth=cardHeight/1.8;
-    const baseStep=(ex-o.overlap)*baseWidth+o.spacing;
-    const scale=Math.min(1,o.width/(baseWidth*ex+(cols-1)*baseStep));
-    const width=baseWidth*scale,step=baseStep*scale;
-    const slots=Array.from({length:count},(_,i)=>{
-      const row=Math.floor(i/cols), col=i%cols, length=Math.min(cols,count-row*cols);
-      const x=o.x+o.width/2+(col-(length-1)/2)*step;
-      return {slotId:i+1,row,col,z:i+1,x,y:hangY(row,x),width,height:width*1.8,
-        rotation:angleFor(seed,i)*o.angle,scale:width/1000,anchor:[.5,0]};
-    });
-    // Staggered or overlapping columns can bring tilted corners on adjacent beams together.
-    const bounds=slots.map(s=>box([...polygon(s),[s.x-width/2,s.y],[s.x+width/2,s.y+s.height]]));
-    for(let i=cols;i<count;i++){
-      const lower=slots[i],above=lower.row*cols;
-      for(let j=above-cols;j<above;j++){
-        const a=bounds[j],b=bounds[i];
-        if(a.bottom>b.top && a.right>b.left && a.left<b.right)slots[j].rotation=lower.rotation=0;
+    const radians=o.angle*Math.PI/180;
+    // Allow for the bottom corner swinging to either side of the top anchor.
+    const span=width*Math.cos(radians)+2*height*Math.sin(radians);
+    const k=Math.floor((o.width+o.spacing)/(span+o.spacing)),left=o.x+span/2;
+    const slots=[],nextCol=[0,0,0];
+    for(let level=0;slots.length<count;level++){
+      const divisions=(k-1)*2**level;
+      // Even subdivisions already have slots from an earlier level.
+      for(let row=0;row<o.rows;row++)for(let p=level?1:0;p<=divisions && slots.length<count;p+=level?2:1){
+        const x=left+p*(o.width-span)/divisions,i=slots.length;
+        slots.push({slotId:i+1,row,col:nextCol[row]++,z:i+1,x,y:hangY(row,x),width,height,
+          rotation:angleFor(seed,i)*o.angle,scale:width/1000,anchor:[.5,0]});
       }
     }
     return slots;
@@ -82,22 +73,21 @@
     }
     return true;
   }
-  function fits(slot,ink,others,o) {
-    const a=area(),outline=polygon(slot),b=box(outline);
+  function fits(slot,ink,others) {
+    const a=area(),b=box(polygon(slot));
     if(b.left<a.x-.001 || b.right>a.x+a.width+.001 || b.top<a.y-.001 || b.bottom>a.y+a.height+.001) return false;
-    return others.every(({slot:s,inkBounds})=>{
-      const shape=polygon(s),other=box(shape);
-      if (other.bottom<=b.top || other.top>=b.bottom || other.left>=b.right || other.right<=b.left) return true;
-      if (s.row!==slot.row || Math.min(b.right,other.right)-Math.max(b.left,other.left)>.12*Math.min(s.width,slot.width)+.001) return false;
-      return ![safe,ink].filter(Boolean).some(r=>intersects(polygon(slot,r),shape)) &&
-             ![safe,inkBounds].filter(Boolean).some(r=>intersects(polygon(s,r),outline));
+    return others.every(({slot:s})=>{
+      if(s.row===slot.row)return true;
+      const other=box(polygon(s));
+      return other.bottom<=b.top || other.top>=b.bottom || other.left>=b.right || other.right<=b.left;
     });
   }
-  function place(slots,used,ink,o,preferred,shrink=1) {
-    const candidates=slots.filter(s=>(!preferred || s.slotId===preferred) && !used.some(c=>c.slot.slotId===s.slotId));
+  function place(slots,used,ink,o,preferred) {
+    const candidates=slots.filter(s=>(!preferred || s.slotId===preferred) && !used.some(c=>c.slot.slotId===s.slotId))
+      .sort((a,b)=>a.slotId-b.slotId);
     for (const base of candidates) for (const rotation of [base.rotation,0]) for(const shift of [0,-.04,.04]) {
       const x=base.x+base.width*shift;
-      const s={...base,x,y:hangY(base.row,x),rotation,width:base.width*shrink,height:base.height*shrink,scale:base.scale*shrink};
+      const s={...base,x,y:hangY(base.row,x),rotation};
       if (fits(s,ink,used,o)) return s;
     }
     return null;

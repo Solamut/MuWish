@@ -51,7 +51,7 @@ export async function previewScene(s, config, dirty, mask, client, scene = WishS
   const placed = s.cards.filter(c => !c.deleted && c.slot), bySlot = new Map()
   for (const card of placed) {
     const slot = dirty ? layout.place(slots, [...bySlot.values()], card.inkBounds, config, null) : card.slot
-    if (!slot) throw Error('此布局無法容納全部筆跡，請增加掛區或間距')
+    if (!slot) throw Error('掛點不足，無法放下全部信籤')
     bySlot.set(slot.slotId, {...card, slot})
   }
   await scene.assets()
@@ -67,5 +67,5 @@ export async function previewScene(s, config, dirty, mask, client, scene = WishS
         'stroke-dasharray': r === layout.safe ? '5 3' : 'none'}))
     }
   }
-  return {nodes, info: slots.length + ' 個掛點 · ' + (dirty ? '預覽中，尚未套用' : s.locked ? '掛架已鎖定' : '掛架可編輯') + (mask ? ' · 虛線為保護區，紅線為筆跡範圍' : '')}
+  return {nodes, info: slots.length + ' 個掛點 · ' + (dirty ? '預覽中，尚未套用' : s.locked ? '掛架已鎖定' : '掛架可編輯') + (mask ? ' · 虛線為書寫參考區，紅線為筆跡範圍' : '')}
 }
