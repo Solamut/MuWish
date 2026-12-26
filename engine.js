@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const Core=require('./core'),{Storage,isId,imageRef,mediaRef,writeFile}=require('./storage'),{parseCSV}=require('./csv');
-const {check,need}=Core, ringLimit=64;
-const strokeReceiptLimit=500;
+const {protocol,strokeIndex}=require('./api');
+const {check,need,strokeReceiptLimit}=Core, ringLimit=64, sessionLimit=32, longestWait=8000;
 function recordStroke(state,cmdId,receipt){
   state.strokeReceipts[cmdId]=receipt;
   const ids=Object.keys(state.strokeReceipts);
@@ -21,7 +21,7 @@ function diff(before,after) {
   const patch={};
   for(const key of Object.keys(after)){
     if(key==='rev')continue;
-    if(JSON.stringify(before[key])!==JSON.stringify(after[key]))patch[key]=after[key];
+    if(before[key]!==after[key] && JSON.stringify(before[key])!==JSON.stringify(after[key]))patch[key]=after[key];
   }
   return patch;
 }
@@ -31,16 +31,20 @@ class Engine {
     const rel=path.relative(dir,this.root);
     if(!rel || (!rel.startsWith('..'+path.sep) && rel!=='..' && !path.isAbsolute(rel))) throw Error('活動資料夾必須位於插件目錄之外');
     fs.mkdirSync(this.root,{recursive:true});
-    this.store=store;this.events=new Map();this.writer=null;this.queue=Promise.resolve();
+    this.store=store;this.events=new Map();this.sessions=new Map();this.waiting=new Set();this.queue=Promise.resolve();
     this.indexPath=path.join(this.root,'events.json');
     this.index=fs.existsSync(this.indexPath)?JSON.parse(fs.readFileSync(this.indexPath,'utf8')):{};
     this.event('live');
-    this.timer=setInterval(()=>this.enqueue(()=>{
+  }
+  // Runs only while a draft waits to be written or an animation is on. An idle plugin does nothing.
+  schedule(){
+    if(this.timer || this.closed || ![...this.events.values()].some(ev=>ev.flushAt || ev.s.animation))return;
+    this.timer=setTimeout(()=>this.enqueue(()=>{
       for(const ev of this.events.values()){
         if(ev.flushAt && Date.now()>=ev.flushAt)this.flush(ev);
         if(ev.s.animation)this.advance(ev);
       }
-    }).catch(e=>{this.warning=e.message;}),100);
+    }).catch(e=>{this.warning=e.message;}).finally(()=>{this.timer=null;this.schedule();}),100);
     this.timer.unref();
   }
   enqueue(fn) {
@@ -48,8 +52,21 @@ class Engine {
     this.queue=job.catch(()=>{});return job;
   }
   close(){
-    clearInterval(this.timer);
+    this.closed=true;clearTimeout(this.timer);this.notify();
     return this.enqueue(()=>{for(const ev of this.events.values())this.flush(ev);});
+  }
+  notify(){for(const wake of this.waiting)wake();}
+  // Answers a held request as soon as its event changes. It waits outside the queue, so commands pass it.
+  async hold(req){
+    const end=Date.now()+Math.min(longestWait,Number(req.params.wait) || 0);
+    while(true){
+      const result=await this.answer(req),left=end-Date.now();
+      if(result.code!==200 || result.response.changed || left<=0 || this.closed)return result;
+      await new Promise(resolve=>{
+        const wake=()=>{clearTimeout(timer);this.waiting.delete(wake);resolve();},timer=setTimeout(wake,left);
+        timer.unref();this.waiting.add(wake);
+      });
+    }
   }
   flush(ev) {
     if(!ev.flushAt)return;
@@ -58,7 +75,7 @@ class Engine {
   }
   point(mode,box) {
     const index={...this.index,[mode]:box.s.eventId};
-    writeFile(this.indexPath,JSON.stringify(index));this.index=index;this.events.set(mode,box);
+    writeFile(this.indexPath,JSON.stringify(index));this.index=index;this.events.set(mode,box);this.notify();
     try{this.store?.set('event_'+mode,box.s.eventId);}catch{this.warning='宿主指標未更新，活動索引已寫入';}
   }
   event(mode){
@@ -70,7 +87,7 @@ class Engine {
     upgradeReceipts(s);
     if(s.mode!==mode || s.eventId!==path.basename(disk.dir))throw Error('活動索引不符');
     if(!existing)disk.save(s,null,true);
-    const ev={disk,s,ring:[],draftCache:null};
+    const ev={disk,s,ring:[],draftCache:null,changed:s.rev};
     for(const entry of disk.journal()){
       if(entry.rev<=s.rev)continue;
       if(entry.rev!==s.rev+1 || entry.b.op!=='strokes' || !isId(entry.b.cmdId))throw Error('草稿日誌版本不連續');
@@ -83,7 +100,7 @@ class Engine {
       disk.save(s,ev.flushAt?ev.draftCache:null,true);
       if(ev.flushAt){disk.clearJournal();ev.flushAt=0;}
     }else this.flush(ev);
-    this.point(mode,ev);this.advance(ev);return ev;
+    this.point(mode,ev);this.advance(ev);this.schedule();return ev;
   }
   draft(ev) {
     const w=Core.active(ev.s);if(!w)return null;
@@ -103,7 +120,7 @@ class Engine {
     const now=Date.now();
     const next={...ev.s,animation:{...ev.s.animation}};
     if(now>=next.animation.end+next.theme.timings.buffer){next.wishes=structuredClone(next.wishes);next.cards=structuredClone(next.cards);}
-    if(Core.tick(next,now))this.publish(ev,next,null,'tick');
+    if(Core.tick(next,now))this.publish(ev,next,null,next.animation?'phase':'tick');
   }
   publish(ev,next,draft,op,b) {
     const old=op==='strokes'?null:{control:this.view(ev,'control'),overlay:this.view(ev,'overlay')};
@@ -111,9 +128,12 @@ class Engine {
     if(op==='strokes'){
       ev.disk.appendStroke({rev:next.rev,b:{op,cmdId:b.cmdId,wishId:b.wishId,draftRevision:b.draftRevision,
         strokeId:b.strokeId,tool:b.tool,color:b.color,width:b.width,points:b.points},now:Date.parse(draft.updatedAt)});
-      ev.flushAt ||= Date.now()+190;
-    } else ev.disk.save(next,draft,!Core.edits.has(op) && op!=='uploadChunk');
-    ev.s=next;
+      // The journal already holds every stroke, so the full draft can be written less often.
+      ev.flushAt ||= Date.now()+2000;
+    } else if(op!=='phase')ev.disk.save(next,draft,!Core.edits.has(op) && op!=='uploadChunk');
+    ev.s=next;this.notify();
+    // Ink and animation phases do not invalidate a decision made in another control page.
+    if(op!=='phase' && !Core.edits.has(op))ev.changed=next.rev;
     if(draft)ev.draftCache=draft;
     if(privateChanges.has(op)){ev.ring=[];return;}
     const event={rev:next.rev};
@@ -125,15 +145,16 @@ class Engine {
     } else for(const role of ['control','overlay'])event[role]=diff(old[role],this.view(ev,role));
     ev.ring.push(event);if(ev.ring.length>ringLimit)ev.ring.shift();
   }
-  handle(req) {
+  handle(req) {return req.method==='GET' && req.params?.op==='wait'?this.hold(req):this.answer(req);}
+  answer(req) {
     return this.enqueue(()=>{
       try {
         const v=this.route(req);
         return {code:200,response:v};
       }catch(e){
         const code=[400,409,503].includes(e.code)?e.code:503;
-        return {code,response:{error:code===503?'儲存或讀取失敗，請檢查資料夾與磁碟空間':e.message}};
-      }
+        return {code,response:{error:code===503?'儲存或讀取失敗，請檢查資料夾與磁碟空間':e.message,reason:e.reason,protocol}};
+      }finally{this.schedule();}
     });
   }
   route(req) {
@@ -144,21 +165,28 @@ class Engine {
       try{b=JSON.parse(b);}catch{Core.fail(400,'JSON 格式錯誤');}
     }
     check(b && typeof b==='object' && !Array.isArray(b) && JSON.stringify(b).length<=2*1024*1024,'請求格式或大小不符');
-    const mode=b.mode??'live',role=b.role??(get?'overlay':'control');
+    const role=b.role??(get?'overlay':'control');
+    const mode=b.mode==='follow' && role==='overlay'?this.index.follow || 'live':b.mode??'live';
     check(['live','test'].includes(mode) && ['overlay','control'].includes(role),'模式或角色錯誤');
     if(!get && b.op==='claimWriter'){
       need(role==='control','公開端僅供讀取');check(isId(b.cmdId),'命令識別碼錯誤');
-      if(this.writer && (b.sessionId===this.writer.sessionId || b.cmdId===this.writer.cmdId))return this.writer.result;
-      need(!this.writer || b.takeover===true,'另一控制頁正在操作，可明確接管');
-      const sessionId=randomUUID(),result={sessionId,rev:this.event(mode).s.rev};
-      this.writer={sessionId,cmdId:b.cmdId,result};return result;
+      for(const [sessionId,cmdId] of this.sessions)if(sessionId===b.sessionId || cmdId===b.cmdId)return {sessionId,protocol};
+      const sessionId=randomUUID();
+      this.sessions.set(sessionId,b.cmdId);
+      if(this.sessions.size>sessionLimit)this.sessions.delete(this.sessions.keys().next().value);
+      return {sessionId,protocol};
     }
-    if(role==='control')need(this.writer && b.sessionId===this.writer.sessionId,'請先取得控制權');
+    if(!get && b.op==='release'){this.sessions.delete(b.sessionId);return {};}
+    if(role==='control'){
+      const cmdId=this.sessions.get(b.sessionId);
+      need(cmdId,'控制頁連線已更新','session');
+      this.sessions.delete(b.sessionId);this.sessions.set(b.sessionId,cmdId); // Keep pages in use at the end.
+    }
     if(!get && role==='overlay')need(['ack','heartbeat'].includes(b.op),'公開端僅供讀取');
     const ev=this.event(mode),s=ev.s;
     if(get){
       if(b.op==='snapshot'){
-        const v=this.view(ev,role);
+        const v={...this.view(ev,role),protocol};
         if(role==='control')v.storageWarning=ev.disk.recovered?'活動已從檢查點復原，請核對最後一張卡':this.warning || (ev.disk.checkpointWarning?'檢查點備份寫入失敗':'');
         return v;
       }
@@ -168,6 +196,7 @@ class Engine {
         const gap=(b.eventId && b.eventId!==s.eventId) || since>s.rev || (since<s.rev && (!ev.ring.length || since<ev.ring[0].rev-1));
         return gap?{eventId:s.eventId,rev:s.rev,snapshotRequired:true}:{eventId:s.eventId,rev:s.rev,events:ev.ring.filter(e=>e.rev>since).map(e=>({rev:e.rev,patch:e[role]}))};
       }
+      if(b.op==='wait')return {rev:s.rev,changed:b.eventId!==s.eventId || Number(b.since)!==s.rev};
       if(b.op==='image'){
         check(typeof b.ref==='string' && (imageRef.test(b.ref) || mediaRef.test(b.ref)),'圖檔參照錯誤');
         const card=s.cards.find(c=>!c.deleted && [c.thumbRef,c.originalRef].includes(b.ref));
@@ -177,6 +206,13 @@ class Engine {
       Core.fail(400,'未知讀取操作');
     }
     if(['ack','heartbeat'].includes(b.op)){ev.heartbeat={time:Date.now(),rev:b.rev,animationId:b.animationId};return {rev:s.rev};}
+    if(b.op==='follow'){
+      if(this.index.follow!==mode){
+        const index={...this.index,follow:mode};
+        writeFile(this.indexPath,JSON.stringify(index));this.index=index;this.notify();
+      }
+      return {rev:s.rev};
+    }
     check(isId(b.cmdId),'命令識別碼錯誤');
     for(const key of ['wishId','cardId','eventId','animationId','strokeId','uploadId','backupId']){
       if(b[key]!==undefined)check(isId(b[key]),'識別碼格式錯誤');
@@ -184,8 +220,8 @@ class Engine {
     if(s.receipts[b.cmdId])return s.receipts[b.cmdId];
     if(s.strokeReceipts[b.cmdId])return s.strokeReceipts[b.cmdId];
     if(b.op!=='strokes')this.flush(ev);
-    if(b.eventId)need(b.eventId===s.eventId,'活動已切換');
-    if(b.expectedRev!==undefined)need(b.expectedRev===s.rev,'活動版本有變動，請重新確認');
+    if(b.eventId)need(b.eventId===s.eventId,'活動已切換','event');
+    if(b.expectedRev!==undefined)need(b.expectedRev<=s.rev && b.expectedRev>=ev.changed,'活動剛在另一個分頁更新，請核對後再試一次','stale');
     if(b.op==='import' && !b.confirm){
       return {...parseCSV(b.csv,s.wishes),rev:s.rev};
     }
@@ -205,14 +241,14 @@ class Engine {
         catch(e){if(e.code && e.code!==400)throw e;Core.fail(400,'備份校驗失敗：'+e.message);}
       }
       const result={eventId,rev:next.rev};
-      next.receipts[b.cmdId]=result;disk.save(next,null,true);this.point(mode,{s:next,disk,ring:[],draftCache:null});return result;
+      next.receipts[b.cmdId]=result;disk.save(next,null,true);this.point(mode,{s:next,disk,ring:[],draftCache:null,changed:next.rev});return result;
     }
     if(b.op==='uploadChunk'){
       ev.disk.chunk(b);
       // Independent of event revision, so in-flight uploads never invalidate a drawing.
       const receipt=path.join(ev.disk.dir,'uploads',b.uploadId,b.cmdId+'.receipt');
       if(fs.existsSync(receipt)) return JSON.parse(fs.readFileSync(receipt,'utf8'));
-      const result={rev:s.rev,received:b.index};writeFile(receipt,JSON.stringify(result));return result;
+      const result={rev:s.rev,received:b.index};writeFile(receipt,JSON.stringify(result),false);return result;
     }
     check(Number.isSafeInteger(b.expectedRev) || Number.isSafeInteger(b.draftRevision),'缺少活動或草稿版本');
     let changes={result:{},effects:[],draft:null};
@@ -233,8 +269,8 @@ class Engine {
       for(const k of mutable)next[k]=structuredClone(s[k]);
       let d=this.draft(ev);
       if(b.op==='strokes' && d){
-        const actions=d.actions.slice(),last=actions.at(-1);
-        if(last?.strokeId===b.strokeId)actions[actions.length-1]={...last,points:[...last.points]};
+        const actions=d.actions.slice(),i=strokeIndex(actions,b.strokeId);
+        if(i>=0)actions[i]={...actions[i],points:[...actions[i].points]};
         d={...d,actions};
       }else if(Core.edits.has(b.op))d=structuredClone(d);
       changes=Core.apply(next,b,d);

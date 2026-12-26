@@ -50,6 +50,8 @@ function App({app}) {
       if (app.editor?.dirty || app.busy) { e.preventDefault(); e.returnValue = '' }
     }, options)
     window.addEventListener('pagehide', () => app.stop(), options)
+    // The browser may bring back a closed page as it was.
+    window.addEventListener('pageshow', e => { if (e.persisted) app.connect() }, options)
     app.connect()
     return () => { events.abort(); app.stop() }
   }, [app])
@@ -59,7 +61,6 @@ function App({app}) {
     {createPortal(app.alert && <div className={row + ' my-3 rounded-md border-2 border-primary bg-[#fae9dd] px-4 py-3 text-[#682e28]'}>
       <p className="min-w-0 grow basis-64 font-semibold wrap-anywhere">{app.alert}</p>
       {app.showReconnect && <Action disabled={app.busy} onClick={() => app.reconnect()}>重新連線</Action>}
-      {app.writerConflict && <Action disabled={app.busy} onClick={() => app.connect(true)}>接管控制權</Action>}
     </div>, document.getElementById('control-alert'))}
     <div className="sr-only" role="status">{app.notice}</div>
     <TabsContent forceMount hidden={app.live} value="prepare"><Prepare app={app}/></TabsContent>

@@ -11,10 +11,11 @@ const mediaRef=new RegExp('^media/('+uuidPattern+')\\.png$');
 const isId=id=>typeof id==='string' && uuid.test(id);
 function bad(msg) {throw Object.assign(Error(msg),{code:400});}
 function json(file) {return JSON.parse(fs.readFileSync(file,'utf8'));}
-function writeFile(file,data) {
+// Files that can be rebuilt or uploaded again skip the slow flush to disk.
+function writeFile(file,data,sync=true) {
   const temp=file+'.'+randomUUID()+'.tmp';
   const fd=fs.openSync(temp,'wx');
-  try {fs.writeFileSync(fd,data); fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
+  try {fs.writeFileSync(fd,data); if(sync)fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
   try {fs.renameSync(temp,file);} finally {fs.rmSync(temp,{force:true});}
 }
 function png(bytes,width,height) {
@@ -86,11 +87,11 @@ class Storage {
     if(draft) {
       const body=JSON.stringify(draft), base=path.join(this.dir,'drafts',draft.wishId);
       writeFile(base+'-r'+draft.draftRevision+'.json',body);
-      writeFile(base+'.json',body);
+      writeFile(base+'.json',body,false);
     }
     const file=path.join(this.dir,'manifest.json'),body=JSON.stringify(s);
     const previous=checkpoint && fs.existsSync(file)?fs.readFileSync(file):null;
-    if(previous)writeFile(path.join(this.dir,'checkpoints/previous.json'),previous);
+    if(previous)writeFile(path.join(this.dir,'checkpoints/previous.json'),previous,false);
     writeFile(file,body);
     try{
       if(json(file).rev!==s.rev)throw Error('活動回讀失敗');
@@ -99,7 +100,7 @@ class Storage {
       throw e;
     }
     // The manifest is already committed. A redundant checkpoint failure cannot roll it back.
-    if(checkpoint) try {writeFile(path.join(this.dir,'checkpoints/latest.json'),body);} catch {this.checkpointWarning=true;}
+    if(checkpoint) try {writeFile(path.join(this.dir,'checkpoints/latest.json'),body,false);} catch {this.checkpointWarning=true;}
   }
   appendStroke(entry) {
     const fd=fs.openSync(path.join(this.dir,'draft-journal.ndjson'),'a');
@@ -113,7 +114,7 @@ class Storage {
     lines.pop();
     return lines.filter(Boolean).map(line=>JSON.parse(line));
   }
-  clearJournal() {writeFile(path.join(this.dir,'draft-journal.ndjson'),'');}
+  clearJournal() {writeFile(path.join(this.dir,'draft-journal.ndjson'),'',false);}
   draft(id,r) {return json(path.join(this.dir,'drafts',id+'-r'+r+'.json'));}
   chunk(b) {
     if(!isId(b.uploadId) || !Number.isInteger(b.index) || !Number.isInteger(b.total) || b.total<1 || b.total>16384 ||
@@ -122,12 +123,12 @@ class Storage {
     const dir=path.join(this.dir,'uploads',b.uploadId);
     fs.mkdirSync(dir,{recursive:true});
     const meta=path.join(dir,'meta.json');
-    if(!fs.existsSync(meta)) writeFile(meta,JSON.stringify({total:b.total}));
+    if(!fs.existsSync(meta)) writeFile(meta,JSON.stringify({total:b.total}),false);
     if(json(meta).total!==b.total) bad('分段總數不符');
     const file=path.join(dir,String(b.index)), bytes=Buffer.from(b.data,'base64');
     if(fs.existsSync(file)) {
       if(!fs.readFileSync(file).equals(bytes)) bad('分段內容衝突');
-    } else writeFile(file,bytes);
+    } else writeFile(file,bytes,false);
   }
   *parts(id,max) {
     if(!isId(id)) bad('上傳識別碼錯誤');

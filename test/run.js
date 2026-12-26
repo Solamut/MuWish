@@ -259,6 +259,58 @@ async function checkRackMigration(drawing){
   }
   ok('portrait cards from v0.5 are taken down once on load and restore, files kept, wishes queued again'+(drawing?' while another wish is being written':''));
 }
+async function checkHeldRequests(){
+  const api=require('../api'),realFetch=globalThis.fetch,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  let serial=false,line=Promise.resolve(),count=0;
+  // Runs the real client against the plugin. A serial host answers one request at a time.
+  globalThis.fetch=async(url,options)=>{
+    count++;
+    const u=new URL(url,'http://localhost'),req={method:options.method,params:Object.fromEntries(u.searchParams),body:options.body};
+    const job=serial?line=line.then(()=>plugin.request(req)):plugin.request(req);
+    const result=await Promise.race([job,new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason)))]);
+    return {status:200,json:async()=>structuredClone(result)};
+  };
+  try{
+    for(serial of [false,true]){
+      const viewer=new api.Client('overlay','test'),seen=new Map();
+      viewer.poll(state=>{if(!seen.has(state.rev))seen.set(state.rev,Date.now());},()=>{});
+      await pause(800);assert.equal(viewer.held,!serial);
+      count=0;await pause(700);assert(serial?count>=2:count===0,'idle requests: '+count);
+      const start=Date.now(),{rev}=await post('settings',{settings:{master:serial?.3:.4}});
+      assert(Date.now()-start<400,'a held request blocks commands');
+      while(!seen.has(rev)){assert(Date.now()-start<1500,'change not delivered');await pause(2);}
+      if(!serial)assert(seen.get(rev)-start<200,'change delivered late');
+      viewer.stop();await pause(20);const stopped=count;await pause(400);assert.equal(count,stopped);
+    }
+  }finally{globalThis.fetch=realFetch;}
+  ok('held requests deliver changes at once and stay silent when idle, a host that queues requests gets polling');
+}
+async function checkSharing(){
+  const s=await snap(),base=s.draft.draftRevision,a=randomUUID(),b=randomUUID(),point=x=>[{x,y:.5,p:.5}];
+  const viewer=structuredClone(await get('snapshot',{},'overlay'));
+  const ink=(strokeId,x,draftRevision=base,code)=>post('strokes',{wishId:s.activeWishId,strokeId,tool:'pen',color:'#332211',
+    width:.01,draftRevision,points:point(x)},code);
+  // Two pages write at once, each knowing only its own revision.
+  for(const x of [.1,.2,.3]){await ink(a,x);await ink(b,x+.5);}
+  let d=(await snap()).draft;
+  for(const [id,xs] of [[a,[.1,.2,.3]],[b,[.6,.7,.8]]])
+    assert.deepEqual(d.actions.filter(k=>k.strokeId===id).map(k=>k.points.map(p=>p.x)),[xs]);
+  assert.deepEqual(require('../api').applyDelta(viewer,await get('delta',{since:viewer.rev},'overlay')),await get('snapshot',{},'overlay'));
+  assert.equal((await post('undo',{wishId:s.activeWishId,draftRevision:base},409)).reason,'stale');
+  await ink(a,.4,d.draftRevision+1,409);
+  // Ink of another page does not refuse a decision about the event; another decision does.
+  await post('settings',{expectedRev:s.rev,settings:{hang:.4}});
+  assert.equal((await post('settings',{expectedRev:s.rev,settings:{hang:.6}},409)).reason,'stale');
+  await post('clear',{wishId:s.activeWishId,draftRevision:d.draftRevision});await ink(a,.9);
+  d=(await snap()).draft;assert.deepEqual(d.actions.slice(-2).map(k=>k.kind),['clear','stroke']);assert.equal(d.actions.at(-1).points.length,1);
+  await delay(2300);
+  const saved=JSON.parse(fs.readFileSync(path.join(data,s.eventId,'drafts',s.activeWishId+'.json')));
+  assert.equal(saved.draftRevision,d.draftRevision); // Written without any page asking for it.
+  await plugin.destroy();plugin.init({dir,store:fakeStore});
+  assert.equal((await get('snapshot',{},'control',409)).reason,'session');await claim();
+  assert.deepEqual((await snap()).draft,d);
+  ok('two pages writing at once keep every point, stale decisions are refused with a reason, idle flush and session loss on restart');
+}
 async function main(){
   const resources=require('./pages').checkPages(dir);
   ok('both HTML entries, local scripts/styles/fonts, resource paths, DOM IDs and labels');
@@ -365,12 +417,17 @@ async function main(){
   await checkMigration();
   await checkRackMigration(true);await checkRackMigration(false);
   plugin.init({dir,store:fakeStore});
-  await claim();await post('claimWriter',{sessionId:undefined},409);
+  await claim();
+  // Any number of control pages may be open. An unknown session is told to get a new one.
+  const second=await post('claimWriter',{sessionId:undefined});assert.notEqual(second.sessionId,sessionId);
+  await get('snapshot',{sessionId:second.sessionId});await get('snapshot');
+  await post('release',{sessionId:second.sessionId,expectedRev:0});
+  assert.equal((await get('snapshot',{sessionId:second.sessionId},'control',409)).reason,'session');
   await expect(api('POST',{op:'settings',role:'overlay',sessionId,settings:{mute:true}}),409);
   await get('snapshot',{sessionId:randomUUID()},'control',409);
   await get('image',{ref:'../manifest.json'},'overlay',400);
   await post('start',{},409);
-  ok('single writer, read-only overlay, control credentials, invalid ref and empty start');
+  ok('several control sessions, read-only overlay, control credentials, invalid ref and empty start');
   mode='test';await checkRoster();mode='live';
   const preview=await post('import',{csv:'nickname,wish\n山,海'});
   assert.equal(preview.rows.length,1);assert.equal((await snap()).wishes.length,0);
@@ -475,6 +532,7 @@ async function main(){
   await post('finish',{confirm:true});await post('reopen');
   await post('next');await post('skipAnimation');s=await snap();assert.equal(s.draft.actions.length,31);
   ok('timed settle without overlay, delta reconstruction, 30 undo/redo, undoable clear and early finish/reopen');
+  await checkSharing();await checkHeldRequests();s=await snap();
   const retainedCmd=randomUUID(),retained=await post('settings',{cmdId:retainedCmd,settings:{hang:.35}});
   const batched={wishId:s.activeWishId,strokeId:randomUUID(),tool:'pen',color:'#332211',width:.011,
     points:[{x:.45,y:.55,p:.4}]};

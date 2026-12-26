@@ -10,8 +10,7 @@
 
 | 專案檔名 | 原始檔名 |
 | --- | --- |
-| `assets/scene/background.mp4` | `會動背景.mp4` |
-| `assets/scene/dust.webm` | `暖陽光塵_OBS加強版_透明_15秒.webm` |
+| `assets/scene/background.mp4` | `會動背景.mp4` 與 `暖陽光塵_OBS加強版_透明_15秒.webm`（以 35% 不透明度合成為一支影片） |
 | `assets/rack/rack.png` | `許願架 v2.png` |
 
 ## 啾桃 PNG

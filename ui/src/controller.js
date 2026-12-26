@@ -31,13 +31,13 @@ export class Controller {
 
   constructor(services, mode) {
     this.services = services
-    this.client = services.newClient(mode)
+    this.client = services.newClient(mode === 'follow' ? 'live' : mode)
   }
   subscribe = fn => { this.listeners.add(fn); return () => this.listeners.delete(fn) }
   snapshot = () => this.version
   emit = () => { this.version++; for (const fn of this.listeners) fn() }
   get mode() { return this.client.mode }
-  get obsLink() { return 'overlay.html' + modeHash(this.mode) }
+  get obsLink() { return 'overlay.html#follow' }
   get ready() { return this.connected && !this.busy && !!this.state }
   get drawing() { return this.state?.phase === 'DRAWING' }
   get activeEvent() { return this.live || (this.state && this.state.phase !== 'IDLE') }
@@ -61,7 +61,7 @@ export class Controller {
   get showNext() { return ['WAIT_NEXT', 'READY_FINISH'].includes(this.state?.phase) && this.upcoming.length > 0 }
   get canStart() { return this.ready && this.state.phase === 'IDLE' && this.upcoming.length > 0 }
   get startReason() {
-    if (!this.connected) return '等待連線及控制權'
+    if (!this.connected) return '等待連線'
     if (this.busy) return '正在處理操作'
     if (!this.state) return '正在讀取名冊'
     if (this.state.phase !== 'IDLE') return '目前階段：' + phaseNames[this.state.phase]
@@ -72,7 +72,7 @@ export class Controller {
   get canCommit() { return this.ready && !this.editor?.failure && this.drawing && !!this.state.draft && !this.state.draft.publicPaused }
   get commitReason() {
     if (!this.state && !this.connected && !this.connectionMessage) return '等待讀取活動'
-    if (!this.connected) return this.writerConflict ? '取得控制權後才能掛籤' : '等待連線後才能掛籤'
+    if (!this.connected) return '等待連線後才能掛籤'
     if (this.editor?.failure) return '請先重送未存檔的筆跡'
     if (this.busy) return '正在處理操作'
     if (this.state?.draft?.publicPaused) return '請在「更多操作」恢復公開後掛籤'
@@ -83,7 +83,7 @@ export class Controller {
   get alert() {
     return this.connectionMessage || (this.editor?.failure && '筆跡尚未存檔。' + this.editor.failure.message) || this.error || this.state?.storageWarning || ''
   }
-  get showReconnect() { return !this.writerConflict && !!(this.connectionMessage || this.editor?.failure || this.retryable || (!this.error && this.state?.storageWarning)) }
+  get showReconnect() { return !!(this.connectionMessage || this.editor?.failure || this.retryable || (!this.error && this.state?.storageWarning)) }
   problem(message, retryable = false) {
     this.error = message
     this.retryable = retryable
@@ -129,9 +129,22 @@ export class Controller {
     await this.sync(result.rev)
     return result
   }
+  // Another page may add ink between reading the draft and changing it.
+  async retry(fn) {
+    const wishId = this.state.activeWishId
+    for (let left = 5; ; left--) {
+      if (!this.drawing || !this.state.draft || this.state.activeWishId !== wishId) throw Error('請先送籤並等待書寫開始')
+      try { return await fn() }
+      catch (e) {
+        if (e.reason !== 'stale' || !left) throw e
+        await this.sync()
+      }
+    }
+  }
   edit(op, fields = {}) {
-    if (!this.drawing || !this.state.draft) throw Error('請先送籤並等待書寫開始')
-    return this.command(op, {...fields, wishId: this.state.activeWishId, draftRevision: this.state.draft.draftRevision})
+    const send = () => this.command(op, {...fields, wishId: this.state.activeWishId, draftRevision: this.state.draft.draftRevision})
+    // Resuming publishes the draft as it was checked, so it must not cover later changes.
+    return op === 'resumePublic' ? send() : this.retry(send)
   }
   async run(fn, commit = false) {
     if (!this.ready || !this.client.state) return
@@ -144,10 +157,7 @@ export class Controller {
       if (eventId !== this.state.eventId || activeWishId !== this.state.activeWishId) throw Error('活動或目前投稿已更換，請核對後重試')
       await fn()
     } catch (e) {
-      if (e.status === 409 && /控制權|另一控制頁/.test(e.message)) {
-        this.client.stop()
-        this.connectionFailed(e)
-      } else this.problem((commit ? '掛籤未獲確認。' : '') + e.message, commit || e.status === 503 || e.name === 'TypeError')
+      this.problem((commit ? '掛籤未獲確認。' : '') + e.message, commit || e.status === 503 || e.name === 'TypeError')
     } finally {
       this.busy = false
       this.emit()
@@ -161,6 +171,7 @@ export class Controller {
   start() {
     return this.run(async () => {
       if (!this.activeEvent || this.services.confirm('開始送出第一張信籤？')) {
+        await this.follow()
         await this.command('start')
         this.view(true)
       }
@@ -225,15 +236,7 @@ export class Controller {
   }
   commit() {
     return this.run(async () => {
-      const s = this.state, wish = this.current
-      if (!wish || !this.drawing || !s.draft || s.draft.publicPaused) throw Error('目前無法掛籤')
-      const fields = {wishId: wish.wishId, cardId: wish.cardId, draftRevision: s.draft.draftRevision}
-      if (this.slot) fields.slotId = Number(this.slot)
-      const images = await this.services.cardImages(s, wish, this.client)
-      this.inform('正在保存原圖與縮圖…')
-      fields.originalUpload = await this.client.upload(images.original)
-      fields.thumbUpload = await this.client.upload(images.thumb)
-      const result = await this.command('commit', fields)
+      const result = await this.retry(() => this.hang())
       this.slot = ''
       if (result.pending) {
         this.moreOpen = true
@@ -241,6 +244,17 @@ export class Controller {
         this.problem('已保存待掛稿。請指定空位或確認重新排版後再掛。')
       } else this.inform('信籤已存檔。')
     }, true)
+  }
+  async hang() {
+    const s = this.state, wish = this.current
+    if (!wish || s.draft.publicPaused) throw Error('目前無法掛籤')
+    const fields = {wishId: wish.wishId, cardId: wish.cardId, draftRevision: s.draft.draftRevision}
+    if (this.slot) fields.slotId = Number(this.slot)
+    const images = await this.services.cardImages(s, wish, this.client)
+    this.inform('正在保存原圖與縮圖…')
+    fields.originalUpload = await this.client.upload(images.original)
+    fields.thumbUpload = await this.client.upload(images.thumb)
+    return this.command('commit', fields)
   }
   async newEvent(op, fields = {}) {
     await this.client.command(op, {...fields, confirm: true})
@@ -257,46 +271,49 @@ export class Controller {
   }
   connectionFailed(e) {
     this.connected = false
-    this.writerConflict = e.status === 409
-    this.connectionMessage = this.writerConflict ? '另一個控制頁持有寫入權。接管後即可操作。' : '無法連線到 OneComme，正在重試。' + e.message
+    this.connectionMessage = '無法連線到 OneComme，正在重試。' + e.message
     this.emit()
   }
   reconnect() {
     if (this.connected && this.editor?.failure) return this.run(() => this.inform('筆跡已重送。'))
     return this.connect()
   }
-  async connect(takeover = false, mode = this.mode) {
-    if (takeover && !this.services.confirm('接管後另一個控制頁將失去寫入權。確認接管？')) return
+  // Viewer pages opened with #follow show the event last chosen in a control page.
+  follow() { return this.client.command('follow') }
+  async connect(mode = this.mode) {
+    this.closed = false
     clearTimeout(this.reconnectTimer)
     const prior = this.client
     prior.stop()
     const mine = this.services.newClient(mode)
     mine.sessionId = prior.sessionId
     this.client = mine
-    if (this.alert || takeover) this.connectionMessage = '正在重新連線到 OneComme…'
-    this.connected = this.writerConflict = false
+    if (this.alert) this.connectionMessage = '正在重新連線到 OneComme…'
+    this.connected = false
     this.emit()
     try {
-      await mine.claim(takeover)
+      await mine.claim()
       if (mine !== this.client || this.closed) return
+      if (this.followed !== mode) {
+        await this.follow()
+        this.followed = mode
+      }
       await mine.poll(async (s, change) => {
         if (mine !== this.client || this.closed) return
         const recovered = !this.connected
         this.connected = true
         this.connectionMessage = ''
-        this.writerConflict = false
         if (recovered) this.inform()
         if (recovered || change.changed || (s.phase === 'DRAWING' && this.editor?.painted !== s.draft?.draftRevision)) await this.render(s)
         if (recovered && this.csv.trim()) this.setCSV(this.csv)
       }, e => {
         if (mine !== this.client || this.closed) return
         this.connectionFailed(e)
-        if (this.writerConflict) mine.stop()
       })
     } catch (e) {
       if (mine !== this.client || this.closed) return
       this.connectionFailed(e)
-      if (e.status !== 409) this.reconnectTimer = setTimeout(() => this.connect(false, mode), 1500)
+      this.reconnectTimer = setTimeout(() => this.connect(mode), 1500)
     }
   }
   async switchMode(mode) {
@@ -317,7 +334,7 @@ export class Controller {
         this.editor.owner = null
       }
       this.services.replaceHash(modeHash(mode))
-      this.connect(false, mode)
+      this.connect(mode)
     } catch (e) { this.problem(e.message) }
     finally { this.busy = false; this.emit() }
   }
@@ -327,5 +344,6 @@ export class Controller {
     clearTimeout(this.csvTimer)
     this.csvGeneration++
     this.client.stop()
+    this.client.release()
   }
 }

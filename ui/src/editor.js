@@ -114,12 +114,27 @@ export class Editor {
   async send() {
     while (this.queue.length) {
       const batch = this.queue[0], client = this.controller.client
-      if (client.state?.eventId !== batch.eventId) throw Error('請恢復原活動的連線再重送筆跡')
+      if (!client.state) throw Error('請恢復連線再重送筆跡')
+      if (client.state.eventId !== batch.eventId) return this.discard()
       batch.draftRevision ??= this.revision
-      const result = await client.command('strokes', batch)
+      let result
+      try { result = await client.command('strokes', batch) }
+      catch (e) {
+        if (['wish', 'event'].includes(e.reason)) return this.discard()
+        throw e
+      }
       this.ack = this.revision = result.draftRevision
       this.queue.shift()
     }
+  }
+  // Another page hung, skipped or replaced this card, so the remaining ink has nowhere to go.
+  discard() {
+    const pointer = this.stroke?.pointer
+    this.queue = []
+    this.stroke = this.owner = null
+    if (pointer !== undefined && this.canvas.hasPointerCapture(pointer)) this.canvas.releasePointerCapture(pointer)
+    this.controller.problem('這張籤已在另一個分頁掛上、跳過或更換，最後幾筆沒有存入。')
+    setTimeout(() => this.controller.sync().catch(() => {}))
   }
   async flush() {
     this.end()

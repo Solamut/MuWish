@@ -11,25 +11,27 @@ const WishScene=(()=>{
   const group=(children,attrs={})=>svg('g',attrs,children);
   const frame=(width,height,children)=>svg('svg',{width,height,viewBox:'0 0 '+width+' '+height},children);
   const urls=new Map();
-  const assetNames=['rack/rack',
-    'cards/blank','cards/stamp','stamp','mascot/carry',
-    ...Array.from({length:34},(_,i)=>'mascot/open-'+(i+1)),'mascot/release'];
+  const assetNames=['rack/rack','cards/blank','cards/stamp','stamp'];
   function dataURL(blob){
     return new Promise((resolve,reject)=>{
       const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);
       reader.readAsDataURL(blob);
     });
   }
+  // Resolves to nothing when the PNG is unavailable.
+  async function png(name){
+    try{
+      const response=await fetch('assets/'+name+'.png');
+      if(!response.ok)return;
+      const blob=await response.blob(),bytes=new Uint8Array(await blob.slice(0,8).arrayBuffer());
+      if([137,80,78,71,13,10,26,10].every((v,i)=>v===bytes[i]))return blob;
+    }catch{}
+  }
   let loading;
   function assets(){
     loading??=Promise.all(assetNames.map(async name=>{
-      try{
-        const response=await fetch('assets/'+name+'.png');
-        if(!response.ok)return;
-        const blob=await response.blob(),bytes=new Uint8Array(await blob.slice(0,8).arrayBuffer());
-        if(![137,80,78,71,13,10,26,10].every((v,i)=>v===bytes[i]))return;
-        const url=await dataURL(blob);await decode(url);urls.set(name,url);
-      }catch{/* Skip unavailable PNGs. */}
+      const blob=await png(name);
+      if(blob)try{const url=await dataURL(blob);await decode(url);urls.set(name,url);}catch{}
     }));
     return loading;
   }
@@ -91,13 +93,13 @@ const WishScene=(()=>{
   function board(s,href,palette){
     const node=group([image(href,-s.width/2,0,s.width,s.height)]);pose(node,s,palette);return node;
   }
-  function drawBoard(ctx,img,s,palette){
+  function drawBoard(ctx,img,s,palette,quality='high'){
     ctx.save();ctx.transform(...WishLayout.matrix(s));
     for(const [fill,opacity,points] of sides(s,palette)){
       ctx.globalAlpha=opacity;ctx.fillStyle=fill;ctx.beginPath();
       points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.fill();
     }
-    ctx.globalAlpha=1;ctx.imageSmoothingQuality='high';ctx.drawImage(img,-s.width/2,0,s.width,s.height);ctx.restore();
+    ctx.globalAlpha=1;ctx.imageSmoothingQuality=quality;ctx.drawImage(img,-s.width/2,0,s.width,s.height);ctx.restore();
   }
   async function drawRack(ctx){
     await assets();
@@ -106,6 +108,6 @@ const WishScene=(()=>{
     root.setAttribute('width',ctx.canvas.width);root.setAttribute('height',ctx.canvas.height);
     ctx.drawImage(await decode(svgURL(root)),0,0,1920,1080);
   }
-  return {svg,frame,group,image,rack,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,assets,urls};
+  return {svg,frame,group,image,rack,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,png,assets,urls};
 })();
 

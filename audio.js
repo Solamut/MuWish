@@ -22,7 +22,7 @@
     silence() {
       this.generation++;
       for(const voice of this.voices)try{voice.stop();}catch{}
-      this.voices.clear();
+      this.voices.clear();this.ctx?.suspend().catch(()=>{});
     }
     async load(name) {
       if(!this.cache.has(name))this.cache.set(name,(async()=>{
@@ -34,13 +34,17 @@
       })());
       return this.cache.get(name);
     }
+    // Opening the audio device blocks the page for up to 0.2 s, so the viewer page does it while loading.
+    open() {
+      if(this.ctx)return;
+      this.ctx=new (window.AudioContext || window.webkitAudioContext)();
+      this.master=this.ctx.createGain();this.master.gain.value=this.settings.mute?0:this.settings.master;this.master.connect(this.ctx.destination);
+    }
+    prepare() {this.open();this.ctx.suspend().catch(()=>{});for(const name of Object.keys(tones))this.load(name);}
     async play(name) {
       if(!Object.hasOwn(tones,name) || !this.visible || !this.active || this.settings.mute || !this.settings.master)return;
       const generation=this.generation;
-      this.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
-      if(!this.master){
-        this.master=this.ctx.createGain();this.master.gain.value=this.settings.master;this.master.connect(this.ctx.destination);
-      }
+      this.open();
       await this.ctx.resume();
       const clip=await this.load(name);
       if(generation!==this.generation || !this.visible || !this.active || this.settings.mute)return;

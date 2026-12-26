@@ -68,8 +68,8 @@ function checkPages(root){
       assert.match(html,/<style>[^<]*--primary:/);
     }else{
       assert(scripts.includes(path.join(root,'overlay.js')),page+' missing entry script');
-      assert.deepEqual(tags.filter(([,a])=>a.filter==='url(#bird-opacity)').map(([,a])=>a.id),['bird-png']);
-      assert.match(html,/<filter id="bird-opacity">\s*<feComponentTransfer>\s*<feFuncA type="linear" slope="1\.3"/);
+      // The semi-transparent mascot frames are corrected once while loading, not with a live filter.
+      assert.doesNotMatch(html,/<filter\b/);assert.match(fs.readFileSync(path.join(root,'overlay.js'),'utf8'),/d\[k\]\*=1\.3/);
     }
     for(const style of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))css(style[1],root);
     for(const file of scripts){

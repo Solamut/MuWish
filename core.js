@@ -3,10 +3,12 @@ const {randomUUID}=require('node:crypto');
 const Layout=require('./layout'),{parseCSV}=require('./csv');
 const Brush=require('./brush');
 const Timeline=require('./timeline');
+const {strokeIndex}=require('./api');
 const theme=require('./theme.json');
-const fail=(code,message)=>{throw Object.assign(Error(message),{code});};
+const strokeReceiptLimit=500;
+const fail=(code,message,reason)=>{throw Object.assign(Error(message),{code,reason});};
 const check=(value,message)=>{if(!value) fail(400,message);};
-const need=(value,message)=>{if(!value) fail(409,message);};
+const need=(value,message,reason)=>{if(!value) fail(409,message,reason);};
 const id=v=>typeof v==='string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(v);
 const unit=v=>Number.isFinite(v) && v>=0 && v<=1;
 const wish=(s,wid)=>s.wishes.find(w=>w.wishId===wid);
@@ -189,10 +191,10 @@ function edit(d,b,ctx) {
       check(id(b.strokeId) && ['pen','eraser'].includes(b.tool) && /^#[0-9a-f]{6}$/i.test(b.color) &&
         Number.isFinite(b.width) && b.width>=.001 && b.width<=.12 && Array.isArray(b.points) && b.points.length>0 &&
         b.points.length<=1024 && b.points.every(p=>p && unit(p.x) && unit(p.y) && unit(p.p)),'筆跡格式錯誤');
-      const points=b.points.map(({x,y,p})=>({x,y,p})),last=d.actions.at(-1);
-      if(last?.strokeId===b.strokeId){
-        check(last.points.length+points.length<=100000,'單筆過長');
-        last.points.push(...points);d.redo=[];
+      const points=b.points.map(({x,y,p})=>({x,y,p})),stroke=d.actions[strokeIndex(d.actions,b.strokeId)];
+      if(stroke){
+        check(stroke.points.length+points.length<=100000,'單筆過長');
+        stroke.points.push(...points);d.redo=[];
       } else push({kind:'stroke',strokeId:b.strokeId,tool:b.tool,color:b.color,width:b.width,points});
       break;
     }
@@ -221,8 +223,10 @@ function apply(s,b,d,now=Date.now()) {
   const ctx={effects:[],result:{},draft:null,now};
   const current=active(s);
   if(edits.has(b.op) || b.op==='commit') {
-    need(s.phase==='DRAWING' && current && b.wishId===current.wishId,'目前無法編輯這筆投稿');
-    need(b.draftRevision===d.draftRevision,'草稿版本已變更');
+    need(s.phase==='DRAWING' && current && b.wishId===current.wishId,'這張籤已掛上、跳過或更換，請核對目前投稿','wish');
+    // Strokes only add ink, so pages writing at the same time merge. Older batches may have lost their receipt.
+    const behind=d.draftRevision-b.draftRevision;
+    need(behind===0 || b.op==='strokes' && behind>0 && behind<strokeReceiptLimit,'草稿剛在另一個分頁更新，請核對後再試一次','stale');
   }
   if(edits.has(b.op)){
     edit(d,b,ctx);s.draftVersions[d.wishId]=d.draftRevision;ctx.draft=d;ctx.result.draftRevision=d.draftRevision;return ctx;
@@ -374,5 +378,5 @@ function apply(s,b,d,now=Date.now()) {
   }
   return ctx;
 }
-module.exports={fresh,migrateV1,migrateLayout,newDraft,apply,tick,project,active,displayed,edits,visible,fail,check,need,id,inkBounds};
+module.exports={strokeReceiptLimit,fresh,migrateV1,migrateLayout,newDraft,apply,tick,project,active,displayed,edits,visible,fail,check,need,id,inkBounds};
 

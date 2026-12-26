@@ -74,6 +74,7 @@ const WishPaper=(()=>{
     ctx.lineWidth=12;ctx.strokeStyle=halo;ctx.globalAlpha=.75;ctx.strokeText(text,right,965,right-90);
     ctx.globalAlpha=1;ctx.fillStyle=ink;ctx.fillText(text,right,965,right-90);ctx.restore();
   }
+  const empty=()=>({left:1,top:1,right:0,bottom:0});
   class Sheet {
     constructor(canvas){
       this.canvas=canvas;this.ctx=canvas.getContext('2d');
@@ -91,16 +92,31 @@ const WishPaper=(()=>{
       this.media.clear();this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
       this.pen.clearRect(0,0,this.ink.width,this.ink.height);
     }
-    paint(ctx,face){
+    paint(ctx,face,region){
       const {width:w,height:h}=ctx.canvas;
+      ctx.save();
+      if(region){
+        const x=Math.floor(region.left*w)-2,y=Math.floor(region.top*h)-2;
+        ctx.beginPath();ctx.rect(x,y,Math.ceil(region.right*w)+2-x,Math.ceil(region.bottom*h)+2-y);ctx.clip();
+      }
       ctx.clearRect(0,0,w,h);ctx.drawImage(face,0,0,w,h);
       // Ink exists only where there is card.
       ctx.globalCompositeOperation='source-atop';
       ctx.drawImage(this.base,0,0,w,h);ctx.drawImage(this.ink,0,0,w,h);
       ctx.globalCompositeOperation='source-over';
       if(this.autoStamp)ctx.drawImage(this.seal,seal.x*w/1200,seal.y*h/1050,seal.size*w/1200,seal.size*h/1050);
+      ctx.restore();
     }
-    compose(){if(this.ready)this.paint(this.ctx,this.faces[this.pale?'pale':'book']);}
+    compose(region){if(this.ready)this.paint(this.ctx,this.faces[this.pale?'pale':'book'],region);}
+    // Draw a stroke from the given point on and add its area to the region.
+    trace(stroke,from,region){
+      WishBrush.draw(this.pen,stroke,from);
+      const b=region && WishBrush.bounds({...stroke,tool:'pen',points:stroke.points.slice(Math.max(0,from-1))});
+      if(b){
+        region.left=Math.min(region.left,b.left);region.top=Math.min(region.top,b.top);
+        region.right=Math.max(region.right,b.right);region.bottom=Math.max(region.bottom,b.bottom);
+      }
+    }
     // The same card with bolder artwork, for display on the rack.
     thumbnail(canvas){
       const ctx=canvas.getContext('2d');ctx.imageSmoothingQuality='high';
@@ -125,6 +141,7 @@ const WishPaper=(()=>{
       const name=wish?(draft.nameMode==='auto'?wish.nickname:''):draft.nickname;
       const text=(wish?draft.showText && wish.wishText:draft.wishText) || '';
       const baseKey=JSON.stringify([theme.palette,name,text,draft.autoStamp]);
+      const rebuilt=this.baseKey!==baseKey || this.autoStamp!==draft.autoStamp;
       if(this.baseKey!==baseKey){
         const ctx=this.base.getContext('2d');
         ctx.clearRect(0,0,w,h);ctx.save();ctx.scale(w/1200,h/1050);
@@ -134,25 +151,27 @@ const WishPaper=(()=>{
       }
       const append=this.ready && key===this.key && actions.length>=this.count &&
         (!this.count || (this.first===actions[0] && this.last===actions[this.count-1]));
-      let start=0;
+      let start=0,region=append && !rebuilt?empty():null;
       if(append){
         start=this.count;
-        if(this.last?.kind==='stroke')WishBrush.draw(this.pen,this.last,this.lastPoints);
+        if(this.last?.kind==='stroke')this.trace(this.last,this.lastPoints,region);
       } else this.pen.clearRect(0,0,w,h);
       for(let i=start;i<actions.length;i++){
         const a=actions[i];
-        if(a.kind==='stroke')WishBrush.draw(this.pen,a);
-        else if(a.kind==='clear')this.pen.clearRect(0,0,w,h);
+        if(a.kind==='stroke'){this.trace(a,0,region);continue;}
+        region=null;
+        if(a.kind==='clear')this.pen.clearRect(0,0,w,h);
         else if(a.kind==='stamp')this.pen.drawImage(this.seal,a.x*w-seal.size*w/2400,a.y*h-seal.size*h/2100,seal.size*w/1200,seal.size*h/1050);
         else if(a.kind==='image')this.pen.drawImage(this.media.get(a.ref || a.data),0,0,w,h);
       }
       this.key=key;this.first=actions[0];this.last=actions.at(-1);this.count=actions.length;
-      this.lastPoints=this.last?.points?.length??0;this.autoStamp=draft.autoStamp;this.ready=true;this.compose();
+      this.lastPoints=this.last?.points?.length??0;this.autoStamp=draft.autoStamp;this.ready=true;
+      if(!region)this.compose();else if(region.left<region.right)this.compose(region);
     }
     local(stroke,from){
       // A later server snapshot replaces all locally painted, unacknowledged points.
-      this.generation++;this.key=null;WishBrush.draw(this.pen,stroke,from);
-      if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.compose();});
+      this.generation++;this.key=null;this.trace(stroke,from,this.region??=empty());
+      if(!this.frame)this.frame=requestAnimationFrame(()=>{const r=this.region;this.frame=0;this.region=null;this.compose(r);});
     }
   }
   // Card shown at the end of the event, in the live view and in exported walls.

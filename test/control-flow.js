@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {setTimeout:delay}=require('node:timers/promises');
+const {setTimeout:delay}=require('node:timers/promises'),{randomUUID}=require('node:crypto');
 function browserAPI(root,base,transport=fetch,WishLayout=require('../layout')){
   const page=base+'/plugins/com.tian.muwish/control.html';
   const context=vm.createContext({WishLayout,fetch:(url,options)=>transport(new URL(url,page),options),AbortSignal,
-    crypto:require('node:crypto').webcrypto,URLSearchParams,TextEncoder,btoa,setTimeout,clearTimeout});
+    crypto:require('node:crypto').webcrypto,URLSearchParams,TextEncoder,btoa,setTimeout,clearTimeout,AbortController,Blob});
   vm.runInContext(fs.readFileSync(path.join(root,'api.js'),'utf8'),context,{filename:'api.js'});
   return context.WishAPI;
 }
@@ -22,7 +22,7 @@ async function controlFlow(root,original,thumb,base){
     const body=options.body && JSON.parse(options.body);
     if(body?.op==='commit'){
       lastCommit=body;
-      if(failCommit)return Response.json({code:503,response:{error:'儲存空間不足'}});
+      if(failCommit)return Response.json({code:503,response:{error:'儲存空間不足',protocol:api.protocol}});
       if(pendingCommit)return Response.json({code:200,response:{pending:true}});
     }
     if(storageWarning && url.searchParams.get('op')==='snapshot'){
@@ -68,10 +68,38 @@ async function controlFlow(root,original,thumb,base){
     while(!predicate()){if(Date.now()>limit)assert.fail('control timed out: '+app.alert);await delay(5);}
   }
   async function ok(operation){await operation;assert.equal(app.alert,'');assert(app.ready);}
+  // A second control page on the same event.
+  async function sharedPages(){
+    const services={...app.services,newClient:mode=>new Client('control',mode)},page=new Controller(services,'test');
+    const pad={...canvas},pen=page.editor=new Editor(page,pad,new Sheet(),require('../brush'),()=>{});
+    const draw=(target,x)=>{target.down({...pointer,clientX:x});target.move({...pointer,clientX:x+9});target.end(3);};
+    const pointer={pointerId:3,isPrimary:true,button:0,clientX:0,clientY:315,pressure:0,preventDefault(){}};
+    const settled=()=>until(()=>!editor.dirty && !pen.dirty);
+    try{
+      await page.connect();await app.client.refresh();page.view(true);app.view(true);
+      assert.equal(page.alert,'');assert(page.ready && app.ready);
+      if(!app.drawing){await app.perform('next');if(app.state.animation)await app.skipAnimation();await page.client.refresh();}
+      const count=app.state.draft.actions.length;
+      draw(editor,20);draw(pen,200);draw(editor,60);draw(pen,240);await settled();
+      await app.client.refresh();await page.client.refresh();
+      assert.equal(app.state.draft.actions.length,count+4);assert.deepEqual(page.state.draft,app.state.draft);
+      // Each page edits with an outdated revision and still succeeds.
+      await ok(app.edit('undo').then(()=>app.run(()=>{})));
+      await page.run(()=>page.edit('showText',{value:true}));assert.equal(page.alert,'');
+      draw(pen,100);await settled();await app.run(()=>app.edit('stamp',{auto:true}));assert.equal(app.alert,'');
+      // The card is put away elsewhere while this page still has ink to send.
+      pen.down({...pointer,clientX:120});
+      await app.run(()=>app.command('cancelRetrieve'));assert.equal(app.alert,'');
+      pen.move({...pointer,clientX:140});pen.end(3);await until(()=>!pen.dirty);
+      assert.match(page.alert,/另一個分頁/);assert(!pen.failure);await page.client.refresh();
+      // A lost session is renewed without a message.
+      app.client.sessionId=randomUUID();await ok(app.perform('settings',{settings:{hang:.3}}));
+    }finally{page.stop();}
+  }
   try{
-    await app.connect();assert.match(app.alert,/無法連線/);assert(app.showReconnect && !app.writerConflict && !app.canCommit);
+    await app.connect();assert.match(app.alert,/無法連線/);assert(app.showReconnect && !app.canCommit);
     offline=false;await ok(app.reconnect());
-    assert.equal(app.mode,'test');assert.equal(app.obsLink,'overlay.html#test');
+    assert.equal(app.mode,'test');assert.equal(app.obsLink,'overlay.html#follow');
     await ok(app.resetTest());assert(app.csvOpen && !app.moreOpen);
     assert(rendered.includes(app.state.eventId+'/idle'));
     const preview=await previewScene(app.state,app.state.layout,false,true,app.client,scene,require('../layout'));
@@ -140,10 +168,12 @@ async function controlFlow(root,original,thumb,base){
     await ok(app.perform('next'));assert(!app.showNext && app.state.animation);
     await ok(app.skipAnimation());app.moreOpen=true;await ok(app.retrieve());
     const stroke=app.state.draft.actions[0];assert.equal(stroke.points.length,2);assert.equal(stroke.points[0].p,.5);
-    const rehearsalId=app.state.eventId;
+    const rehearsalId=app.state.eventId,linked=new api.Client('overlay',api.modeFromHash('#follow'));
+    await linked.synchronize();assert.equal(linked.state.eventId,rehearsalId);
     for(const [mode,fragment] of [['live',''],['test','#test']]){
       await app.switchMode(mode);await until(()=>app.mode===mode && app.ready);
-      assert.equal(location.href,base+location.pathname+fragment);assert.equal(app.obsLink,'overlay.html'+fragment);
+      assert.equal(location.href,base+location.pathname+fragment);
+      await linked.synchronize();assert.equal(linked.state.eventId,app.state.eventId);
       assert.equal(app.state.eventId===rehearsalId,mode==='test');
       if(mode==='live'){
         allow=false;const rev=app.state.rev;app.roster.selectAll(true);
@@ -152,7 +182,7 @@ async function controlFlow(root,original,thumb,base){
       }
     }
     failCommit=true;await app.commit();assert.match(app.alert,/掛籤未獲確認.*儲存空間不足/);
-    assert(app.showReconnect && !app.writerConflict);
+    assert(app.showReconnect);
     failCommit=false;storageWarning='儲存檢查點失敗';await app.reconnect();
     assert.equal(app.alert,storageWarning);assert(app.ready && app.showReconnect);
     storageWarning='';await ok(app.reconnect());
@@ -161,29 +191,29 @@ async function controlFlow(root,original,thumb,base){
     await app.commit();assert.equal(lastCommit.slotId,slot);
     assert(app.moreOpen && app.focusSlot);assert.equal(app.slot,'');
     pendingCommit=false;
-    const other=new api.Client('control','test');await other.claim(true);await app.client.refresh();
-    assert(app.alert && app.writerConflict && !app.showReconnect);
-    await ok(app.connect(true));
+    await sharedPages();
   }finally{app.stop();}
 }
 async function overlayModes(root,base){
   const html=fs.readFileSync(path.join(root,'overlay.html'),'utf8'),source=fs.readFileSync(path.join(root,'overlay.js'),'utf8');
-  assert.match(html,/<video id="backdrop"[^>]*><\/video>\s*<video id="dust"[^>]*><\/video>\s*<svg id="stage"/);
-  assert.match(html,/#dust\{opacity:\.35\}/);assert.doesNotMatch(source,/dust\.animate/);
+  // Still layers first, then the sheet, then the one canvas that moves.
+  assert.match(html,/<video id="backdrop"[^]*<img id="rack"[^]*<svg id="stage"[^]*id="live-paper"[^]*<canvas id="actors"/);
+  assert.equal(html.match(/<video/g).length,1);assert.doesNotMatch(source,/toDataURL/);
   const api=browserAPI(root,base),win=new EventTarget(),location={hash:'#mode=test'};
   const clients=[];
   class Viewer extends api.Client {
     poll(){this.running=true;this.snapshot=this.synchronize();clients.push(this);}
   }
-  const node={dataset:{},append(){},toggleAttribute(){},removeAttribute(){},replaceChildren(){},remove(){}};
+  const node={dataset:{},style:{},getContext:()=>node,append(){},toggleAttribute(){},removeAttribute(){},replaceChildren(){},remove(){}};
   const motion=new EventTarget();motion.matches=true;
   const video=()=>({paused:false,pause(){this.paused=true;},async play(){this.paused=false;}});
-  const videos={backdrop:video(),dust:video()};
-  const document={addEventListener(){},getElementById:id=>videos[id] || node};
+  const videos={backdrop:video()};
+  const sound={visible:true,active:true,silence(){}};
+  const document={hidden:false,addEventListener(){},getElementById:id=>videos[id] || node};
   vm.runInNewContext(source,{
     document,window:win,location,matchMedia:()=>motion,cancelAnimationFrame(){},
-    WishAPI:{...api,Client:Viewer},WishScene:{image:()=>node,group:()=>node},WishPaper:{Sheet:class{reset(){}}},
-    WishSound:class{silence(){}}
+    WishAPI:{...api,Client:Viewer},setTimeout,clearTimeout,WishScene:{canvas:()=>node,png:async()=>null},WishPaper:{Sheet:class{reset(){}}},
+    WishSound:function(){return sound;}
   },{filename:'overlay.js'});
   await clients[0].snapshot;
   for(const v of Object.values(videos)){assert.equal(v.autoplay,false);assert(v.paused);}
@@ -204,6 +234,15 @@ async function overlayModes(root,base){
   assert.deepEqual(clients.map(c=>c.running),[false,false,true]);
   assert.notEqual(clients[0].state.eventId,clients[1].state.eventId);
   assert.equal(clients[0].state.eventId,clients[2].state.eventId);
+  const {backdrop}=videos,obs=visible=>{
+    sound.visible=visible;win.dispatchEvent(Object.assign(new Event('obsSourceVisibleChanged'),{detail:{visible}}));
+  };
+  motion.matches=false;motion.dispatchEvent(new Event('change'));assert(!backdrop.paused);
+  obs(false);assert(backdrop.paused);obs(true);assert(!backdrop.paused);
+  win.dispatchEvent(new Event('pagehide'));
+  assert(backdrop.paused);assert(clients.every(c=>!c.running));
+  win.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}));
+  assert(!backdrop.paused);assert.equal(clients.length,4);assert(clients[3].running);await clients[3].snapshot;
   win.dispatchEvent(new Event('pagehide'));
 }
 module.exports={controlFlow,browserAPI,overlayModes};
