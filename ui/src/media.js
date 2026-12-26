@@ -59,7 +59,7 @@ export async function previewScene(s, config, dirty, mask, client, scene = WishS
   }
   const [book, small] = await Promise.all([scene.face(), scene.face(true)]), w = s.theme.writing
   const shaded = layout.overlapping(slots)
-  const nodes = [scene.rack(), scene.image(book.url, w.x - w.width/2, w.y, w.width, w.height)]
+  const nodes = [scene.rack(s.settings.backdrop), scene.image(book.url, w.x - w.width/2, w.y, w.width, w.height)]
   for (const slot of [...slots].sort((a,b) => a.z - b.z)) {
     const card = bySlot.get(slot.slotId), position = card?.slot || slot, node = scene.board({...position, shade: shaded.has(position.slotId)}, small.url, s.theme.palette)
     nodes.push(node)

@@ -11,7 +11,7 @@ const WishScene=(()=>{
   const group=(children,attrs={})=>svg('g',attrs,children);
   const frame=(width,height,children)=>svg('svg',{width,height,viewBox:'0 0 '+width+' '+height},children);
   const urls=new Map();
-  const assetNames=['rack/rack','cards/blank','cards/stamp','stamp'];
+  const assetNames=['rack/rack','rack/front','cards/blank','cards/stamp','stamp'];
   function dataURL(blob){
     return new Promise((resolve,reject)=>{
       const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);
@@ -35,8 +35,10 @@ const WishScene=(()=>{
     }));
     return loading;
   }
-  function rack(){
-    const url=urls.get('rack/rack'),r=WishLayout.rack;
+  // Without the backdrop only the front rack is shown.
+  const rackName=backdrop=>backdrop===false?'rack/front':'rack/rack';
+  function rack(backdrop){
+    const url=urls.get(rackName(backdrop)),r=WishLayout.rack;
     return url?image(url,r.x,r.y,r.width,r.height):group([]);
   }
   // Filters are too slow to repeat per frame, so each face is painted once and reused as a bitmap.
@@ -101,13 +103,13 @@ const WishScene=(()=>{
     }
     ctx.globalAlpha=1;ctx.imageSmoothingQuality=quality;ctx.drawImage(img,-s.width/2,0,s.width,s.height);ctx.restore();
   }
-  async function drawRack(ctx){
+  async function drawRack(ctx,backdrop){
     await assets();
-    if(!urls.has('rack/rack'))throw Error('無法載入掛架圖檔');
-    const root=frame(1920,1080,[rack()]);
+    if(!urls.has(rackName(backdrop)))throw Error('無法載入掛架圖檔');
+    const root=frame(1920,1080,[rack(backdrop)]);
     root.setAttribute('width',ctx.canvas.width);root.setAttribute('height',ctx.canvas.height);
     ctx.drawImage(await decode(svgURL(root)),0,0,1920,1080);
   }
-  return {svg,frame,group,image,rack,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,png,assets,urls};
+  return {svg,frame,group,image,rack,rackName,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,png,assets,urls};
 })();
 

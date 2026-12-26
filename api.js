@@ -6,7 +6,7 @@
   const endpoint='/api/plugins/com.tian.muwish';
   const maxCSVBytes=700*1024;
   const maxRequestBytes=900*1024;
-  const protocol=3; // Raise when pages and engine from different versions cannot work together.
+  const protocol=4; // Raise when pages and engine from different versions cannot work together.
   const outdated='插件檔案已更新，但 OneComme 仍在執行舊版。請完全關閉 OneComme（包含系統匣圖示）後重新開啟';
   function modeFromHash(hash){
     if(hash==='#follow')return 'follow';

@@ -488,6 +488,9 @@ async function main(){
   const last=s.cards[99];await post('retrieve',{cardId:last.cardId});s=await snap();
   await strokes(s);s=await snap();await post('commit',commitFields(s,images));await post('skipAnimation');s=await snap();
   assert.equal(s.phase,'SEALED');assert.equal(s.cards.length,100);assert.equal(s.cards[99].contentVersion,2);assert.deepEqual(s.cards[99].slot,last.slot);
+  const audio=fs.readFileSync(path.join(dir,'audio.js'),'utf8');assert.doesNotMatch(audio,/Oscillator/);
+  for(const name of ['blessing','fly','hang','float','finish'])
+    assert.equal(fs.readFileSync(path.join(dir,'assets/sounds',name+'.ogg')).toString('latin1',0,4),'OggS');
   ok('100 complete deliveries, strokes, commits, manual next, seal and retrieve #100 in original slot at v2');
   const live=s,root=path.join(data,live.eventId);
   await plugin.destroy();plugin.init({dir,store:fakeStore});sessionId=null;await claim();
@@ -507,7 +510,10 @@ async function main(){
   assert.notEqual(restored.eventId,live.eventId);s=await snap();assert.equal(s.mode,'test');assert.deepEqual(s.cards,live.cards);
   assert.deepEqual(fs.readFileSync(path.join(root,'manifest.json')),liveManifest);mode='live';assert.equal((await snap()).eventId,live.eventId);
   ok('ZIP central directory and CRCs, restore into new test event, rehearsal reset isolates live data');
-  mode='test';await post('resetTest',{confirm:true});
+  mode='test';assert.equal((await get('snapshot',{},'overlay')).settings.backdrop,true);
+  await post('settings',{settings:{backdrop:.5}},400);await post('settings',{settings:{backdrop:false}});
+  await post('resetTest',{confirm:true}); // A new rehearsal keeps the streamer's settings.
+  assert.equal((await get('snapshot',{},'overlay')).settings.backdrop,false);await post('settings',{settings:{backdrop:true}});
   await imported(['甲,春日,0','乙,夏夜,0']);
   await post('start');
   s=await snap();
@@ -565,7 +571,7 @@ async function main(){
   const ctx={scale(){},translate(){},rotate(){},save(){},restore(){},strokeText(){},fillText(){},
     drawImage(){assert.equal(opened,1);drawn++;}};
   const output=await Export.render(exportState,{kind:'wall4k'},{
-    canvas:(width,height)=>({width,height,getContext:()=>ctx}),rack:()=>{},memorial:async()=>'memorial',
+    canvas:(width,height)=>({width,height,getContext:()=>ctx}),rack:(target,backdrop)=>assert.equal(backdrop,exportState.settings.backdrop),memorial:async()=>'memorial',
     board:(target,img,slot)=>{if(img==='memorial')assert.equal(slot.x,exportState.theme.writing.x);else{assert(slot.skew && slot.depth);drawn++;}},
     decode:async()=>{assert.equal(opened++,0);return {close(){opened--;}};}
   });
@@ -621,7 +627,7 @@ async function main(){
     assert.equal(rehearsal.status,200);await rehearsal.text();
     await overlayModes(dir,dev.base);
     ok('static paths accept fragments, reject queries with HTTP 404, and overlay hash changes load distinct event snapshots');
-    for(const name of [...resources,'assets/rack/rack.png']){
+    for(const name of [...resources,'assets/rack/rack.png','assets/rack/front.png']){
       const r=await fetch(dev.base+'/plugins/'+plugin.uid+'/'+name);
       if(name.endsWith('.mp4'))assert.equal(r.headers.get('content-type'),'video/mp4');
       if(name.endsWith('.webm'))assert.equal(r.headers.get('content-type'),'video/webm');

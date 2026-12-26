@@ -15,7 +15,7 @@
     });
   }
   const motion=matchMedia('(prefers-reduced-motion: reduce)'),backdrop=el('backdrop');
-  let state,run,frame=0,last=0,layoutKey,paperKey,lastDraft,fetching=false,epoch=0,book,small,latest,previousPhase,flyingRef,lost=0;
+  let scenic,rackKey,state,run,frame=0,last=0,layoutKey,paperKey,lastDraft,fetching=false,epoch=0,book,small,latest,previousPhase,flyingRef,lost=0;
   let mouths=[],halos=[],shadow;
   const awake=()=>!document.hidden && sound.visible && sound.active;
   function cancel(){
@@ -31,7 +31,7 @@
   }
   function clear(){
     clearTimeout(lost);lost=0;
-    epoch++;cancel();sheet.reset();paperKey=null;state=null;layoutKey=latest=previousPhase=flyingRef=null;delete el('hung').dataset.key;
+    epoch++;cancel();sheet.reset();paperKey=null;state=null;rackKey=layoutKey=latest=previousPhase=flyingRef=null;delete el('hung').dataset.key;
     el('hung').replaceChildren();hung.clear();client?.images.clear();show(el('rack'),false);
     show(el('writing'),false);
   }
@@ -182,7 +182,7 @@
     if(current.mascot)drawMascot(current.mascot,card?.parent==='mouth'?card:null);
     actors.style.opacity=(moving || card)?.opacity??1;
     show(actors,true);
-    cue('blessing',k.zoom,t,!!run.cardId);cue('hang',k.hang,t,!!run.cardId);cue('float',run.still?k.float:k.release,t,!!a.incoming);
+    cue('blessing',0,t,!!run.cardId);cue('fly',k.fly,t,!!run.cardId && !run.still);cue('hang',k.hang,t,!!run.cardId);cue('float',run.still?k.float:k.release,t,!!a.incoming);
     if(now<a.end || particles.length)frame=requestAnimationFrame(drawFrame);
     if(now>=a.end && !run.acked){
       run.acked=true;
@@ -227,15 +227,21 @@
     clearTimeout(lost);lost=0;
     if(change.snapshot && state?.eventId!==s.eventId)clear();
     const generation=epoch;state=s;sound.configure(s.settings);
+    // The streamer may put the rack on another scene. Nothing is shown before the choice is known.
+    if(scenic!==s.settings.backdrop){scenic=s.settings.backdrop;show(backdrop,scenic);playBackdrop();}
     if(!change.changed){loadThumbs();return;}
     [book,small]=await Promise.all([WishScene.face(),WishScene.face(true)]);
     if(epoch!==generation)return;
+    const name=WishScene.rackName(scenic);
+    if(rackKey!==name){
+      const rack=el('rack'),url=WishScene.urls.get(name),r=WishLayout.rack;
+      if(url)rack.src=url;
+      Object.assign(rack.style,{left:r.x/19.2+'%',top:r.y/10.8+'%',width:r.width/19.2+'%',height:r.height/10.8+'%'});
+      show(rack,!!url);rackKey=name;
+    }
     const key=s.eventId+'/'+s.layoutRevision;
     if(layoutKey!==key){
-      const rack=el('rack'),url=WishScene.urls.get('rack/rack'),r=WishLayout.rack;
-      if(url && !rack.src)rack.src=url;
-      Object.assign(rack.style,{left:r.x/19.2+'%',top:r.y/10.8+'%',width:r.width/19.2+'%',height:r.height/10.8+'%'});
-      show(rack,!!url);layoutKey=key;
+      layoutKey=key;
       const w=s.theme.writing.width*s.theme.focus.scale;
       shadow=halo(w,'drop-shadow(-10px 16px 14px rgb(90 53 34 / .28))');
       halos=[w,w/2,w/4,w/8].map(size=>halo(size,'drop-shadow(0 0 12.5px '+s.theme.palette.glow+')'));
@@ -271,10 +277,13 @@
     previousPhase=s.phase;
   }
   // Hidden pages stop drawing; visible ones rejoin at the current moment.
-  function follow(){
-    const play=awake() && !motion.matches;
+  function playBackdrop(){
+    const play=awake() && !motion.matches && scenic!==false;
     backdrop.autoplay=play;
     if(play)backdrop.play().catch(()=>{});else backdrop.pause();
+  }
+  function follow(){
+    playBackdrop();
     if(!awake())return cancel();
     client?.wake?.();
     if(state?.animation && book && (!run || run.still!==motion.matches))begin(state.animation);

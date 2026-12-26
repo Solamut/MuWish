@@ -6,6 +6,7 @@ const Timeline=require('./timeline');
 const {strokeIndex}=require('./api');
 const theme=require('./theme.json');
 const strokeReceiptLimit=500;
+const defaultSettings={master:.7,float:.5,blessing:.5,hang:.65,finish:.45,mute:false,backdrop:true};
 const fail=(code,message,reason)=>{throw Object.assign(Error(message),{code,reason});};
 const check=(value,message)=>{if(!value) fail(400,message);};
 const need=(value,message,reason)=>{if(!value) fail(409,message,reason);};
@@ -22,7 +23,7 @@ function fresh(mode='live',eventId=randomUUID()) {
     theme:structuredClone(theme),themeVersion:theme.version,rev:0,phase:'IDLE',wishes:[],cards:[],activeWishId:null,
     draftVersions:{},receipts:{},strokeReceipts:{},layout:{...theme.rack},slots:[],layoutRevision:0,locked:false,
     animation:null,retrieval:null,autoNext:true,finalizedAt:null,memorial:'半週年祈願留念',
-    settings:{master:.7,float:.5,blessing:.5,hang:.65,finish:.45,mute:false}};
+    settings:{...defaultSettings}};
 }
 function newDraft(w) {
   return {wishId:w.wishId,draftId:w.draftId,draftRevision:0,actions:[],redo:[],nameMode:'handwrite',
@@ -177,7 +178,7 @@ function project(s,d,role) {
       incoming,start:animation.start,end:animation.end}:null;
   }
   const base={schemaVersion:s.schemaVersion,eventId:s.eventId,rev:s.rev,phase:s.phase,cards,layout:s.layout,
-    layoutRevision:s.layoutRevision,slots:s.slots,theme:s.theme,animation,settings:s.settings,memorial:s.memorial,
+    layoutRevision:s.layoutRevision,slots:s.slots,theme:s.theme,animation,settings:{...defaultSettings,...s.settings},memorial:s.memorial,
     paused:s.phase==='DRAWING' && !!d?.publicPaused,
     draft:control?d:publicDraft(s.phase==='DRAWING'?d:null,current)};
   if(control) Object.assign(base,{mode:s.mode,wishes:s.wishes,activeWishId:s.activeWishId,autoNext:s.autoNext,
@@ -363,7 +364,7 @@ function apply(s,b,d,now=Date.now()) {
     }
     case 'settings':{
       for(const [k,v] of Object.entries(b.settings || {})){
-        check(Object.hasOwn(s.settings,k) && (k==='mute'?typeof v==='boolean':unit(v)),'音量設定錯誤');s.settings[k]=v;
+        check(Object.hasOwn(defaultSettings,k) && (typeof defaultSettings[k]==='boolean'?typeof v==='boolean':unit(v)),'設定值錯誤');s.settings[k]=v;
       }
       if(b.memorial!==undefined){check(typeof b.memorial==='string' && [...b.memorial].length<=70,'紀念文字最多 70 字');s.memorial=b.memorial;}
       break;

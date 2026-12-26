@@ -34,7 +34,7 @@ function Rack({app, mask}) {
     }
     draw()
     return () => { cancelled = true }
-  }, [app.client, app.live, s?.cards, s?.slots, s?.wishes, s?.locked, s?.layout, mask, values])
+  }, [app.client, app.live, s?.cards, s?.slots, s?.wishes, s?.locked, s?.layout, s?.settings.backdrop, mask, values])
   function apply(e) {
     e.preventDefault()
     app.run(async () => {
@@ -65,7 +65,7 @@ function Rack({app, mask}) {
   </>
 }
 
-const sounds = {master:'主音量', float:'浮籤', blessing:'祝福', hang:'掛定風鈴', finish:'封存'}
+const sounds = {master:'主音量', float:'籤飛行', blessing:'籤放大', hang:'掛定風鈴', finish:'封存'}
 function Volume({app, name, label}) {
   const input = useRef(null)
   const value = Math.round(100 * (app.state?.settings[name] ?? 0))
@@ -89,6 +89,8 @@ export function Scene({app}) {
   useEffect(() => { if (s) app.services.sound.configure(s.settings) }, [s?.settings])
   return <Panel><section aria-labelledby="scene-title" className="grid gap-3">
     <div className={row + ' justify-between'}><h3 id="scene-title">場景預覽</h3><Check id="protect" label="顯示書寫範圍" checked={mask} onCheckedChange={setMask}/></div>
+    <Check id="backdrop" label="顯示背景與後方許願架" disabled={!app.ready} checked={s?.settings.backdrop !== false}
+      onCheckedChange={backdrop => app.perform('settings', {settings: {backdrop}})}/>
     <Rack app={app} mask={mask}/>
     <Disclosure className="border-t" label="播放音量">
       {Object.entries(sounds).map(([name,label]) => <Volume key={name} app={app} name={name} label={label}/>)}

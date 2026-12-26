@@ -229,7 +229,7 @@ class Engine {
       need(b.confirm===true,'請確認建立新活動');
       let disk,next;
       const eventId=randomUUID();
-      if(b.op==='resetTest'){need(mode==='test','只能重設彩排活動');disk=new Storage(this.root,eventId);next=Core.fresh('test',eventId);}
+      if(b.op==='resetTest'){need(mode==='test','只能重設彩排活動');disk=new Storage(this.root,eventId);next=Core.fresh('test',eventId);next.settings={...s.settings};}
       else {
         let file;
         if(b.backupId){check(isId(b.backupId),'備份識別碼錯誤');file=path.join(ev.disk.dir,'backups',b.backupId+'.zip');}
