@@ -4,22 +4,30 @@
   const show=(node,value)=>node.toggleAttribute('hidden',!value);
   let client;
   const sound=new WishSound(),sheet=new WishPaper.Sheet(el('live-paper')),hung=new Map();
-  const incoming=WishScene.image('',0,0,1,1),outgoing=el('outgoing'),fly=el('flying-image');
-  const sparkPool={dot:[],petal:[]};
+  const outgoing=el('outgoing'),fly=WishScene.image('',0,0,1,1),flyRack=WishScene.image('',0,0,1,1);
+  const incoming=WishScene.group([WishScene.image('',0,0,1,1)]);
+  outgoing.append(fly,flyRack);
+  const sparkPool={dot:[],petal:[],ring:[]};
   const mouthFrames=['carry',...Array.from({length:34},(_,i)=>'open-'+(i+1)),'release'];
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const backdrop=el('backdrop'),dust=el('dust');
-  let state,run,frame=0,suppressed,layoutKey,paperKey,lastDraft,previousPhase,fetching=false,epoch=0,blankUrl;
+  let state,run,frame=0,suppressed,layoutKey,paperKey,lastDraft,fetching=false,epoch=0,blankUrl,rackUrl,latest,previousPhase;
   function cancel(){
     cancelAnimationFrame(frame);frame=0;run=null;sound.silence();incoming.remove();
-    show(el('mascot'),false);show(outgoing,false);fly.removeAttribute('href');
+    show(el('mascot'),false);show(outgoing,false);fly.removeAttribute('href');flyRack.removeAttribute('href');
     drawSparks([]);
-    for(const entry of hung.values())show(entry.node,true);
+    for(const entry of hung.values()){
+      show(entry.node,true);entry.node.removeAttribute('opacity');
+      if(entry.moved)settle(entry,0);
+    }
+  }
+  function settle(entry,rotation){
+    WishScene.pose(entry.node,{...entry.slot,rotation:entry.slot.rotation+rotation},state.theme.palette);entry.moved=!!rotation;
   }
   function clear(){
-    epoch++;cancel();sheet.reset();paperKey=null;state=null;layoutKey=null;previousPhase=null;
+    epoch++;cancel();sheet.reset();paperKey=null;state=null;delete el('hung').dataset.key;layoutKey=null;latest=previousPhase=null;
     el('hung').replaceChildren();hung.clear();client.images.clear();el('rack').replaceChildren();
-    show(el('writing'),false);show(el('memorial'),false);
+    show(el('writing'),false);
   }
   function soundAt(name){
     if(document.hidden || !sound.active || !sound.visible)return;
@@ -34,8 +42,8 @@
         try{
           const url=await client.image(entry.ref);
           if(hung.get(entry.id)!==entry)continue;
-          entry.node.firstChild.setAttribute('href',url);entry.loaded=true;
-          if(run?.cardId===entry.id && !run.original)fly.setAttribute('href',url);
+          entry.image.setAttribute('href',url);entry.loaded=true;
+          if(run?.cardId===entry.id){flyRack.setAttribute('href',url);if(!run.original)fly.setAttribute('href',url);}
         }catch{entry.retry=Date.now()+1200;}
       }
     }finally{fetching=false;}
@@ -45,18 +53,20 @@
     for(const [id,entry] of hung)if(!valid.has(id)){
       entry.node.remove();hung.delete(id);client.images.delete(entry.ref);
     }
-    const ordered=[...state.cards].sort((a,b)=>a.slot.z-b.slot.z);
+    // The newest card stays in front of its neighbours until the next one takes the stage.
+    const order=c=>c.cardId===latest?Infinity:c.slot.z;
+    const ordered=[...state.cards].sort((a,b)=>order(a)-order(b));
+    const shaded=WishLayout.overlapping(state.cards.map(c=>c.slot));
     ordered.forEach((card,i)=>{
-      const s=card.slot;
+      const slot={...card.slot,shade:shaded.has(card.slot.slotId)},palette=state.theme.palette;
       let entry=hung.get(card.cardId);
       if(entry?.ref!==card.thumbRef){
         if(entry){entry.node.remove();client.images.delete(entry.ref);}
-        entry={id:card.cardId,ref:card.thumbRef,node:WishScene.cardImage(s,blankUrl)};
+        const node=WishScene.board(slot,rackUrl,palette);
+        entry={id:card.cardId,ref:card.thumbRef,node,image:node.querySelector('image')};
         hung.set(entry.id,entry);
       }
-      const img=entry.node.firstChild;
-      img.setAttribute('x',-s.width/2);img.setAttribute('width',s.width);img.setAttribute('height',s.height);
-      entry.node.setAttribute('transform',WishScene.transform(s));
+      entry.slot=slot;WishScene.pose(entry.node,slot,palette);
       const position=el('hung').children[i];
       if(position!==entry.node)el('hung').insertBefore(entry.node,position || null);
     });
@@ -81,19 +91,20 @@
     if(t-threshold<600)soundAt(name);
   }
   function drawSparks(particles){
-    const used={dot:0,petal:0};
+    const used={dot:0,petal:0,ring:0};
     for(const p of particles){
       const pool=sparkPool[p.shape],index=used[p.shape]++;
       let node=pool[index];
       if(!node){
-        node=p.shape==='dot'?WishScene.svg('circle',{r:1}):WishScene.svg('ellipse',{rx:1,ry:.48});
+        node=p.shape==='petal'?WishScene.svg('ellipse',{rx:1,ry:.48}):WishScene.svg('circle',{r:1});
+        if(p.shape==='ring')for(const [k,v] of [['fill','none'],['stroke',p.color],['stroke-width',5],['vector-effect','non-scaling-stroke']])node.setAttribute(k,v);
         pool.push(node);el('sparks').append(node);
       }
-      if(node.getAttribute('fill')!==p.color)node.setAttribute('fill',p.color);
+      if(p.shape!=='ring' && node.getAttribute('fill')!==p.color)node.setAttribute('fill',p.color);
       node.setAttribute('transform','translate('+p.x+' '+p.y+') rotate('+p.rotation+') scale('+p.r+')');
       node.setAttribute('opacity',p.opacity);show(node,true);
     }
-    for(const shape of ['dot','petal']){
+    for(const shape of Object.keys(used)){
       const pool=sparkPool[shape];
       for(let i=used[shape];i<pool.length;i++)show(pool[i],false);
     }
@@ -101,42 +112,54 @@
   function drawFrame(){
     if(!run || !state)return;
     const a=run.animation,theme=state.theme,k=theme.timings,now=Date.now();
-    const current=WishTimeline.sample(a,now,theme,run.slot),t=now-a.start+(a.kind==='delivery'?k.fly:0);
-    const moving=t<k.still && current.outgoing;
+    const current=WishTimeline[run.still?'still':'sample'](a,now,theme,run.slot),t=now-a.start+(a.kind==='delivery'?k.enter:0);
+    const moving=t<k.still?current.outgoing:null;
     show(outgoing,!!moving);
     if(moving){
-      fly.setAttribute('x',-moving.width/2);fly.setAttribute('width',moving.width);fly.setAttribute('height',moving.height);
-      outgoing.style.transform='translate('+moving.x+'px,'+moving.y+'px) rotate('+moving.rotation+'deg)';
-      outgoing.style.filter='drop-shadow(0 0 '+(moving.glow*15)+'px '+theme.palette.glow+')';
+      WishScene.pose(outgoing,moving,theme.palette);
+      outgoing.setAttribute('opacity',moving.opacity??1);flyRack.setAttribute('opacity',moving.rack);
+      const near=1-moving.rack;
+      outgoing.style.filter='drop-shadow('+(-10*near)+'px '+(16*near)+'px '+(14*near)+'px rgb(90 53 34 / .28)) drop-shadow(0 0 '+(moving.glow*15)+'px '+theme.palette.glow+')';
     }
-    if(run.cardId && hung.has(run.cardId))show(hung.get(run.cardId).node,!moving);
-    const particles=WishTimeline.sparks(a,now,theme,run.slot);
+    const own=hung.get(run.cardId);
+    if(own){
+      show(own.node,run.still?t>=k.hang:!moving);
+      if(run.still)own.node.setAttribute('opacity',current.settled);
+    }
+    if(!run.still && run.slot && t>=k.hang && t<k.hang+1700)for(const entry of hung.values()){
+      const turn=WishTimeline.ripple(t,theme,run.slot,entry.slot);
+      if(turn || entry.moved)settle(entry,turn);
+    }
+    const particles=run.still?[]:WishTimeline.sparks(a,now,theme,run.slot);
     drawSparks(particles);
     const card=current.incoming,carried=card?.parent==='mouth';
     if(current.mascot)bird(current.mascot,theme);else show(el('mascot'),false);
     if(card){
       const parent=el(carried?'mouth':'floating');
       if(incoming.parentNode!==parent)parent.append(incoming);
-      const width=carried?75:card.width,height=carried?135:card.height;
-      incoming.setAttribute('width',width);incoming.setAttribute('height',height);
-      incoming.setAttribute('x',(carried?0:card.x)-width/2);incoming.setAttribute('y',carried?0:card.y);
+      // The mascot group already carries its own position and stretch.
+      const place=carried?{...card,x:0,y:0,...theme.carried}:card;
+      WishScene.pose(incoming,place,theme.palette);incoming.setAttribute('opacity',card.opacity??1);
     }else incoming.remove();
-    cue('blessing',k.zoom,t,!!run.cardId);cue('hang',k.hang,t,!!run.cardId);cue('float',k.release,t,!!a.incoming);
+    cue('blessing',k.zoom,t,!!run.cardId);cue('hang',k.hang,t,!!run.cardId);cue('float',run.still?k.float:k.release,t,!!a.incoming);
     if(now<a.end || particles.length)frame=requestAnimationFrame(drawFrame);
     if(now>=a.end && !run.acked){
       run.acked=true;
       client.command('ack',{animationId:a.animationId,rev:state.rev}).catch(()=>{});
     }
   }
-  function begin(a){
+  function begin(a,ready){
     cancel();
-    if(motion.matches || document.hidden || !sound.active || !sound.visible || a.end<=Date.now()){suppressed=a.animationId;return;}
+    if(document.hidden || !sound.active || !sound.visible || a.end<=Date.now()){suppressed=a.animationId;return;}
     const c=state.cards.find(card=>card.cardId===a.cardId);
-    const current={animation:a,cardId:c?.cardId,slot:c?.slot,sounds:new Set()};
-    run=current;incoming.setAttribute('href',blankUrl);
+    const current={animation:a,cardId:c?.cardId,slot:c?.slot,still:motion.matches,sounds:new Set()};
+    run=current;incoming.querySelector('image').setAttribute('href',blankUrl);
+    if(latest!==c?.cardId && a.kind==='hang'){latest=c?.cardId;cards();}
     if(c){
-      const initial=hung.get(c.cardId)?.node.firstChild.getAttribute('href');
-      fly.setAttribute('href',initial || blankUrl);
+      const entry=hung.get(c.cardId);
+      fly.setAttribute('href',blankUrl);flyRack.setAttribute('href',entry?.loaded?entry.image.getAttribute('href'):rackUrl);
+      // The sheet just written is still on the canvas; use it until the stored original arrives.
+      if(ready)fly.setAttribute('href',ready);
       client.image(c.thumbRef.replace(/^thumbs\//,'cards/'),false).then(url=>{
         if(run===current){run.original=true;fly.setAttribute('href',url);}
       }).catch(()=>{});
@@ -147,38 +170,41 @@
     if(change.snapshot){clear();suppressed=s.animation?.animationId;}
     const generation=epoch;state=s;sound.configure(s.settings);
     if(!change.changed){loadThumbs();return;}
-    await WishScene.assets();
+    const [book,small]=await Promise.all([WishScene.face(),WishScene.face(true)]);
     if(epoch!==generation)return;
     const key=s.eventId+'/'+s.layoutRevision;
     if(layoutKey!==key){
-      blankUrl=WishScene.svgURL(WishScene.blank(s.theme));
+      blankUrl=book.url;rackUrl=small.url;
       el('rack').replaceChildren(WishScene.rack());layoutKey=key;
     }
     const cardKey=s.cards.map(c=>c.cardId+'/'+c.contentVersion+'/'+c.slot.slotId).join('|')+'@'+key;
     if(change.snapshot || el('hung').dataset.key!==cardKey){
       el('hung').dataset.key=cardKey;cards();
     }
-    const w=s.theme.writing,writing=el('writing');
-    for(const [key,v] of Object.entries({x:w.x-w.width/2,y:w.y,width:w.width,height:w.height}))writing.setAttribute(key,v);
-    if(s.draft && s.phase==='DRAWING'){
-      if(paperKey!==s.draft.draftRevision || lastDraft!==s.draft || change.snapshot){
-        await sheet.show(s.eventId,s.draft,null,s.theme,client);
+    const w=s.theme.writing,writing=el('writing'),sealed=s.phase==='SEALED';
+    const face={...w,...WishTimeline.thick(w.width)};
+    for(const [key,v] of Object.entries({x:w.x-w.width/2,y:w.y,width:w.width,height:w.height}))el('writing-ink').setAttribute(key,v);
+    if(!el('writing-board').firstChild)el('writing-board').append(WishScene.image(blankUrl,0,0,1,1));
+    WishScene.pose(el('writing-board'),face,s.theme.palette);
+    el('paused').setAttribute('x',w.x+w.width*.22);el('paused').setAttribute('y',w.y+w.height*.62);
+    // Keep the last drawn sheet for the start of the hanging animation.
+    const ready=paperKey!==null && paperKey!=='sealed' && s.animation?.kind==='hang' && run?.animation.animationId!==s.animation.animationId?
+      sheet.canvas.toDataURL('image/png'):null;
+    const draft=sealed && s.memorial.trim()?WishPaper.memorialDraft(s):s.phase==='DRAWING'?s.draft:null;
+    if(draft){
+      const revision=sealed?'sealed':draft.draftRevision;
+      if(paperKey!==revision || sealed || lastDraft!==draft || change.snapshot){
+        await sheet.show(s.eventId+(sealed?'/sealed':''),draft,null,s.theme,client);
         if(epoch!==generation)return;
-        paperKey=s.draft.draftRevision;lastDraft=s.draft;
+        paperKey=revision;lastDraft=draft;
       }
-      show(writing,true);
-    }else{if(paperKey!==null)sheet.reset();paperKey=null;show(writing,false);}
+    }else{if(paperKey!==null)sheet.reset();paperKey=null;}
+    writing.classList.toggle('sealed',sealed);
+    show(el('writing-ink'),!!draft);show(el('paused'),!!s.paused);show(writing,!!draft || !!s.paused);
     if(s.animation && s.animation.animationId!==suppressed){
-      if(run?.animation.animationId!==s.animation.animationId)begin(s.animation);
+      if(run?.animation.animationId!==s.animation.animationId)begin(s.animation,ready);
     }else if(run)cancel();
-    const sealed=s.phase==='SEALED',memorial=el('memorial');
-    show(memorial,sealed);
-    if(sealed){
-      memorial.textContent=s.memorial;
-      memorial.removeAttribute('textLength');
-      if(memorial.getComputedTextLength()>1220) {memorial.setAttribute('textLength',1220);memorial.setAttribute('lengthAdjust','spacingAndGlyphs');}
-      if(previousPhase && previousPhase!=='SEALED' && !change.snapshot){sound.silence();soundAt('finish');}
-    }
+    if(sealed && previousPhase && previousPhase!=='SEALED' && !change.snapshot){sound.silence();soundAt('finish');}
     previousPhase=s.phase;
   }
   function leave(){

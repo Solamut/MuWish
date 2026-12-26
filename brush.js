@@ -3,7 +3,7 @@
   else root.WishBrush=factory();
 })(globalThis,function(){
   'use strict';
-  const ratio=1.8;
+  const ratio=.875; // Card height over width.
   function point(x,y,pressure,rect,type) {
     const clamp=v=>Math.max(0,Math.min(1,v));
     // A pen reports 0 at first contact; only devices without pressure need the 0.5 fallback.

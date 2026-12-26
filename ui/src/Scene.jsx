@@ -5,7 +5,7 @@ import { Action, Panel, Field, Check, Disclosure, row } from './fields'
 import { previewScene } from './media'
 
 const fields = [
-  ['spacing','間距 px',0,40,'any'], ['angle','角度 ±°',0,3,0.1],
+  ['angle','隨機傾斜 ±°',0,3,0.1],
 ]
 function configFor(values) {
   const config = {}
@@ -95,7 +95,7 @@ export function Scene({app}) {
       <Check id="sound-mute" label="全部靜音" disabled={!app.ready} checked={!!s?.settings.mute} onCheckedChange={mute => app.perform('settings', {settings: {mute}})}/>
     </Disclosure>
     <Disclosure className="border-t" label="封存文字與彩排">
-      <Field id="memorial-text" label="架下紀念文字"><Input id="memorial-text" maxLength={100} value={memorial} onChange={e => setMemorial(e.target.value)}/></Field>
+      <Field id="memorial-text" label="封存籤上的紀念文字（70 字內）"><Input id="memorial-text" maxLength={70} value={memorial} onChange={e => setMemorial(e.target.value)}/></Field>
       <div className={row + ' mt-3'}><Action disabled={!app.ready} onClick={() => app.perform('settings', {memorial})}>儲存紀念文字</Action>
         {app.mode === 'test' && <Action disabled={!app.ready} onClick={() => app.resetTest()}>重設彩排活動</Action>}</div>
     </Disclosure>

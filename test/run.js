@@ -30,7 +30,7 @@ function fixturePNG(w,h) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),
     chunk('IDAT',zlib.deflateSync(Buffer.alloc((w*4+1)*h))),chunk('IEND',Buffer.alloc(0))]);
 }
-const original=fixturePNG(1000,1800),thumb=fixturePNG(200,360);
+const original=fixturePNG(1600,1400),thumb=fixturePNG(480,420);
 async function upload(bytes) {
   const uploadId=randomUUID(),data=bytes.toString('base64');
   const step=Math.min(262144,Math.max(4,Math.floor(data.length/8)*4)),parts=[];
@@ -194,7 +194,7 @@ async function checkMigration(){
       assert(s.wishes.every(row=>row.hidden===false && !('approval' in row) && !('consent' in row)));
       assert.deepEqual(w.flags,['相同投稿']);assert.equal(w.wishId,legacy.wishes[0].wishId);
       assert.equal(s.slots.length,2);assert(s.wishes[1].deleted);assert.equal(disk.load().schemaVersion,2);
-      assert.deepEqual(s.slots,Layout.plan(2,s.layout,s.eventId));assert.equal(s.layout.version,2);
+      assert.deepEqual(s.slots,Layout.plan(2,s.layout,s.eventId));assert.equal(s.layout.version,3);
       const other=[s.wishes[2].wishId];
       await post('setHidden',{wishIds:other,hidden:true});await post('setHidden',{wishIds:other,hidden:false});
       await post('start');await post('skipAnimation');assert.equal((await snap()).activeWishId,w.wishId);
@@ -212,52 +212,52 @@ async function checkMigration(){
   }
   ok('v1 live/test manifests and backup upgrade: formerly private wishes deliver publicly, deleted rows and subsequent hidden choices persist');
 }
-async function checkRackMigration(legacyGeometry){
-  const Core=require('../core'),s=Core.fresh('live'),root=path.join(data,legacyGeometry?'old-rack':'v05-rack');
+async function checkRackMigration(drawing){
+  const Core=require('../core'),s=Core.fresh('live'),root=path.join(data,drawing?'portrait-drawing':'portrait');
   const disk=new Storage(root,s.eventId),store={...fakeStore,store:{event_live:s.eventId}};
   Core.apply(s,{op:'import',csv:'nickname,wish\nA,1\nB,2\nC,3\nD,4',confirm:true});
-  delete s.layout.version;
-  Object.assign(s.layout,{cols:0,spacing:5,overlap:.08});
-  if(legacyGeometry)Object.assign(s.layout,{x:60,y:100,width:680,height:900,rows:4,cols:1});
-  const ink={left:.1,top:.2,right:.85,bottom:.95};
-  s.cards=s.wishes.map((w,i)=>{
-    const row=legacyGeometry?i:Math.floor(i/2),x=legacyGeometry?400:450+i%2*73;
-    const slot=s.slots[i]={...s.slots[i],x,y:legacyGeometry?140+i*160:Layout.hangY(row,x),row};
+  s.layout={x:236,y:520,width:501,height:380,version:2,rows:3,spacing:5,angle:3};
+  s.theme.version=1;s.theme.writing={x:960,y:230,width:350,height:630};delete s.theme.carried;
+  s.cards=s.wishes.slice(0,3).map((w,i)=>{
     const name=w.cardId+'-v1.png',originalRef='cards/'+name,thumbRef='thumbs/'+name;
     fs.writeFileSync(path.join(disk.dir,originalRef),original);fs.writeFileSync(path.join(disk.dir,thumbRef),thumb);
     w.status='committed';
-    return {cardId:w.cardId,wishId:w.wishId,contentVersion:1,originalRef,thumbRef,slot,slotId:slot.slotId,
-      inkBounds:ink,presentationStatus:'hung',layoutRevision:s.layoutRevision};
+    return {cardId:w.cardId,wishId:w.wishId,contentVersion:1,originalRef,thumbRef,slot:{...s.slots[i]},slotId:i+1,
+      inkBounds:null,presentationStatus:'hung',layoutRevision:s.layoutRevision};
   });
-  s.phase='READY_FINISH';s.locked=true;
-  disk.save(s,null,true);
+  if(drawing){s.phase='DRAWING';s.activeWishId=s.wishes[3].wishId;s.wishes[3].status='active';}
+  else{s.phase='READY_FINISH';s.wishes[3].status='skipped';}
+  s.locked=true;disk.save(s,null,true);
   const zip=disk.backup(s,randomUUID());
   function checkRack(state){
-    assert.deepEqual(state.layout,{...Layout.defaults,spacing:5});assert(state.locked);
-    assert.equal(state.slots.length,4);assert.equal(state.layoutRevision,s.layoutRevision+1);
-    assert.equal(state.phase,'READY_FINISH');
-    const used=[];
-    for(const [i,c] of state.cards.entries()){
-      assert.deepEqual(c.inkBounds,ink);assert.equal(c.cardId,s.cards[i].cardId);
-      assert.equal(c.layoutRevision,state.layoutRevision);
-      const slot=state.slots[i];
-      assert.notEqual(slot.x,s.slots[i].x);assert.equal(slot.y,Layout.hangY(0,slot.x));
-      assert.deepEqual(c.slot,Layout.place(state.slots,used,ink,state.layout));assert.equal(c.slotId,slot.slotId);
-      assert.equal(c.presentationStatus,'hung');assert.equal(state.wishes[i].status,'committed');used.push(c);
-    }
+    assert.deepEqual(state.layout,Layout.defaults);assert.deepEqual(state.theme,require('../theme.json'));assert(state.locked);
+    assert.deepEqual(state.slots,Layout.plan(drawing?4:3,state.layout,s.eventId));
+    assert.equal(state.layoutRevision,s.layoutRevision+1);
+    assert(state.cards.every(c=>c.deleted && c.slot===null));
+    assert(state.wishes.slice(0,3).every(w=>w.status==='pending'));
+    assert.equal(state.phase,drawing?'DRAWING':'WAIT_NEXT');
+    assert.equal(state.wishes[3].status,drawing?'active':'skipped');
   }
   process.env.MUWISH_DATA_DIR=root;
   try{
     plugin.init({dir,store});await claim();
     const loaded=await snap();checkRack(loaded);assert.equal(loaded.rev,s.rev+1);
-    assert.deepEqual(disk.load().cards,loaded.cards);
+    assert.equal((await get('snapshot',{},'overlay')).cards.length,0);
+    for(const c of s.cards)assert(fs.existsSync(path.join(disk.dir,c.originalRef)));
     await plugin.destroy();plugin.init({dir,store});sessionId=null;await claim();
-    const reopened=await snap();assert.equal(reopened.rev,loaded.rev);assert.deepEqual(reopened.cards,loaded.cards);
+    assert.equal((await snap()).rev,loaded.rev);
+    // A wish whose portrait card was taken down can be written and hung again as the next version.
+    if(drawing){await post('skip');await post('skipAnimation');}else{await post('next');await post('skipAnimation');}
+    const live=await snap(),images={originalUpload:await upload(original),thumbUpload:await upload(thumb)};
+    assert.equal(live.activeWishId,s.wishes[0].wishId);
+    assert.equal((await post('commit',commitFields(live,images))).contentVersion,2);
+    assert.equal((await get('snapshot',{},'overlay')).cards[0].slot.slotId,1);
+    await post('skipAnimation');
     await post('restoreBackup',{uploadId:await upload(fs.readFileSync(zip)),confirm:true});checkRack(await snap());
   }finally{
     await plugin.destroy();process.env.MUWISH_DATA_DIR=data;sessionId=null;
   }
-  ok((legacyGeometry?'legacy geometry':'unversioned v0.5 geometry')+' on load and restore: all cards rehung once, ink and lock preserved');
+  ok('portrait cards from v0.5 are taken down once on load and restore, files kept, wishes queued again'+(drawing?' while another wish is being written':''));
 }
 async function main(){
   const resources=require('./pages').checkPages(dir);
@@ -277,87 +277,88 @@ async function main(){
   assert.deepEqual(parseCSV('暱稱,願望,隱藏\n甲,海,1\n乙,山,no\n丙,川,\n丁,林,未知').rows.map(w=>w.hidden),[true,false,false]);
   assert.deepEqual(parseCSV(wishesCSV([row,mixed.rows[0]])).rows.map(w=>w.hidden),[false,true]);
   ok('CSV BOM, quotes, multiline, optional visibility, ignored legacy columns, duplicates and Unicode length');
-  const a=Layout.area();
-  assert.deepEqual([a.x,a.x+a.width],[236,737]);
-  assert.equal(a.y,Math.floor(Layout.hangY(0,a.x)));
-  assert.deepEqual([0,1,2].map(row=>[Layout.hangY(row,230),Layout.hangY(row,710)]),
-    [[520,578],[648,686],[780,795]]);
-  const legacy=Layout.configure({x:-10,y:0,width:680,height:900,rows:1,cols:-1,overlap:2,version:1});
-  assert.deepEqual(legacy,Layout.defaults);
+  assert.deepEqual(Layout.configure({x:-10,rows:1,cols:-1,spacing:3,version:1}),Layout.defaults);
   assert.deepEqual(Layout.defaults,require('../theme.json').rack);
-  assert.equal(Layout.capacity({cols:1}),100);assert.throws(()=>Layout.plan(101),/100/);
-  const edge=Layout.plan(1,{angle:0})[0];
-  edge.x=a.x+a.width-edge.width*.48;edge.y=Layout.hangY(0,edge.x);
-  const shifted=Layout.place([edge],[],Layout.full,Layout.defaults);
-  assert.equal(shifted.x,edge.x-edge.width*.04);assert(Math.abs(shifted.y-Layout.hangY(0,shifted.x))<.01);
-  const tilted={...edge,x:a.x+edge.width/2,rotation:3};
-  assert.equal(Layout.place([tilted],[],Layout.full,Layout.defaults).rotation,0);
-  const same={...shifted,row:1};
-  assert(!Layout.fits(shifted,Layout.full,[{slot:same}]));
-  assert(Layout.fits(shifted,Layout.full,[{slot:shifted,inkBounds:Layout.full}]));
-  for(const [angle,spacing,k] of [[3,3,7],[0,0,9],[3,40,5]])for(const seed of ['fixed',21]){
-    const o={angle,spacing},slots=Layout.plan(100,o,seed),used=[];
-    for(let n=0;n<=100;n++)assert.deepEqual(Layout.plan(n,o,seed),slots.slice(0,n));
+  assert.throws(()=>Layout.configure({angle:4}));assert.throws(()=>Layout.plan(101),/100/);
+  const [px,py,pr,pb]=Layout.card.paper;
+  assert.deepEqual([pr-px,pb-py],[1162,770]); // Reference drawing: x 144..1306, y 270..1040.
+  // Hole centres measured in rack.png. The cord must reach its hole.
+  const holeX=[275.5,381,480,570.5,654,733],holeY=[[258.5,274.5,289.5,303,316,327.5],[365,379,392.5,404.5,415.5,425.5],
+    [494,503,511.5,519.5,527,534],[626,630,633.5,637,639.5,642.5]],zoom=1920/1672;
+  for(const [angle,seed] of [[0,'fixed'],[1,'fixed'],[3,21]]){
+    const slots=Layout.plan(100,{angle},seed);
+    for(let n=0;n<=100;n++)assert.deepEqual(Layout.plan(n,{angle},seed),slots.slice(0,n));
     for(const [i,s] of slots.entries()){
-      assert.equal(s.slotId,i+1);assert.equal(s.z,i+1);
-      assert.equal(s.y,Layout.hangY(s.row,s.x));
-      const outline=Layout.polygon(s),b=Layout.box(outline);
-      if(s.row<2)assert(b.bottom<Layout.hangY(s.row+1,s.x));
-      assert(b.left>=a.x-.0001 && b.right<=a.x+a.width+.0001 && b.top>=a.y-.0001 && b.bottom<=a.y+a.height+.0001);
-      assert(Math.abs(s.rotation)<=angle);assert.equal(s.width,53.7858833973229);assert.equal(s.height,s.width*1.8);
-      for(const u of used){
-        if(u.slot.row!==s.row)assert(!Layout.intersects(outline,Layout.polygon(u.slot)));
-        else if(i<3*k)assert(Layout.box(Layout.polygon(u.slot)).right+spacing<=b.left+.0001);
+      assert.equal(s.slotId,i+1);assert(Math.abs(s.rotation)<=angle && s.depth>2 && s.lift>0);
+      if(i<24){
+        assert.equal(s.row,Math.floor(i/6));assert.equal(s.peg,0);
+        const hook=s.y+s.height*Layout.card.hole/Layout.card.height;
+        assert(Math.abs(s.x-Layout.rack.x-zoom*holeX[i%6])<1.5,'hole x '+i);
+        assert(Math.abs(hook-zoom*holeY[s.row][i%6])<3.5,'hole y '+i);
       }
-      assert.deepEqual(Layout.place(slots,used,Layout.full,o),s);used.push({slot:s,inkBounds:Layout.full});
     }
-    const radians=angle*Math.PI/180,margin=slots[0].width/2*Math.cos(radians)+slots[0].height*Math.sin(radians);
-    let xs=Array.from({length:k},(_,i)=>a.x+margin+i*(a.width-2*margin)/(k-1)),index=0;
-    const checkLevel=points=>{
-      for(let row=0;row<3;row++)for(const x of points){
-        if(index===slots.length)return;
-        const slot=slots[index++];assert.equal(slot.row,row);assert(Math.abs(slot.x-x)<1e-8);
-      }
-    };
-    checkLevel(xs);
-    while(index<slots.length){
-      const gaps=xs.slice(1).map((x,i)=>(xs[i]+x)/2);
-      checkLevel(gaps);xs=[...xs,...gaps].sort((a,b)=>a-b);
+    assert.equal(new Set(slots.map(s=>s.row+'/'+s.t)).size,100);assert.equal(new Set(slots.map(s=>s.z)).size,100);
+    const box=s=>Layout.box(Layout.polygon(s,Layout.paper)),nearest=(row,x)=>slots.find(s=>s.row===row && Math.abs(s.x-x)<8);
+    if(angle<=1)for(const s of slots){
+      const b=box(s),below=s.row<3 && nearest(s.row+1,s.x);
+      if(below)assert(b.bottom<box(below).top+1,'rows overlap at '+s.slotId);
+      assert(b.right<Layout.box([[755,0]]).right,'card reaches the writing sheet');
     }
-    assert.deepEqual(Layout.place([...slots].reverse(),[used[0]],Layout.full,o),slots[1]);
-    assert.deepEqual(Layout.place(slots,[used[0]],Layout.full,o,slots[20].slotId),slots[20]);
+    if(angle<=1)for(let i=1;i<24;i++)if(slots[i].row===slots[i-1].row)assert(box(slots[i-1]).right<box(slots[i]).left);
+    // Later cards along a beam lie in front, so the thick left sides stay visible.
+    for(const s of slots)for(const o of slots)if(s.row===o.row && s.x<o.x)assert(s.z<o.z);
+    assert.equal(Layout.overlapping(slots.slice(0,24)).size,0);assert(Layout.overlapping(slots).size>90);
+    const used=slots.slice(0,5).map(slot=>({slot}));
+    assert.equal(Layout.place([...slots].reverse(),used).slotId,6);assert.equal(Layout.place(slots,used,21).slotId,21);
+    assert.equal(Layout.place(slots,used,2),null);
   }
-  ok('fixed-size rack prefixes 0..100, base spacing, midpoint order, rotated bounds, cross-row clearance and preferred slots');
+  const flat={x:100,y:50,width:120,height:105,rotation:0,skew:.15};
+  assert.deepEqual(Layout.polygon(flat).map(p=>p.map(Math.round)),[[40,41],[160,59],[160,164],[40,146]]);
+  ok('24 cards meet the real beam holes, stable prefixes 0..100, perspective slope, thickness, stacking order and preferred slots');
   const Timeline=require('../timeline'),theme=require('../theme.json'),slot=Layout.plan(1)[0];
   const anim={start:0,kind:'hang',incoming:true,animationId:'wish-a'},k=theme.timings;
-  const carried=Timeline.sample(anim,4499.999,theme,slot),released=Timeline.sample(anim,4500,theme,slot);
+  const carried=Timeline.sample(anim,k.release-.001,theme,slot),released=Timeline.sample(anim,k.release,theme,slot);
   assert.equal(carried.incoming.parent,'mouth');assert.equal(released.incoming.parent,'stage');
   assert(Math.abs(carried.incoming.x-released.incoming.x)<.001 && Math.abs(carried.incoming.y-released.incoming.y)<.001);
-  assert.equal(Timeline.sample(anim,4000,theme,slot).outgoing.x,slot.x);
+  assert.equal(Timeline.sample(anim,k.hang,theme,slot).outgoing.x,slot.x);
+  const [flying,landed]=[k.hang-.01,k.hang].map(t=>Timeline.sample(anim,t,theme,slot).outgoing);
+  for(const key of ['x','y','width','height','rotation','skew','depth','lift'])assert(Math.abs(flying[key]-landed[key])<.01,key);
+  for(let t=0;t<k.fly;t+=20){
+    const c=Timeline.sample(anim,t,theme,slot).outgoing;
+    assert(c.x+c.width/2<=theme.reserve.x,'focus enters the Live2D reserve at '+t);assert.equal(c.skew,0);assert(c.depth>5);
+  }
+  const quiet=t=>Timeline.still(anim,t,theme,slot);
+  assert.equal(quiet(2000).outgoing.opacity,1);assert.equal(quiet(2000).mascot,null);assert.equal(quiet(k.fly).outgoing,null);
+  assert.equal(quiet(k.hang).settled,0);assert.equal(quiet(k.still).settled,1);assert.equal(quiet(k.positioned).incoming.opacity,1);
+  const rack=Layout.plan(100);
+  assert.equal(Timeline.ripple(k.hang+300,theme,rack[0],rack[6]),0);assert.equal(Timeline.ripple(k.hang+300,theme,rack[0],rack[0]),0);
+  assert(Timeline.ripple(k.hang+200,theme,rack[0],rack[1])!==0);
+  assert(rack.every(o=>Timeline.ripple(k.hang+1700,theme,rack[0],o)===0));
   const settling=Timeline.sample(anim,k.still-1,theme,slot).outgoing;
   assert(Math.abs(settling.rotation-slot.rotation)<.5);
   assert(Math.abs(settling.x-slot.x)<1 && Math.abs(settling.y-slot.y)<1);
   const still=Timeline.sample(anim,k.still,theme,slot).outgoing;
-  for(const key of ['x','y','width','height','rotation'])assert.equal(still[key],slot[key]);
+  for(const key of ['x','y','width','height','rotation','skew','depth','lift'])assert.equal(still[key],slot[key]);
   const sparksAt=t=>Timeline.sparks(anim,t,theme,slot),arrivalSparks=sparksAt(k.hang+100);
   assert.deepEqual(Timeline.sparks({...anim,kind:'delivery'},k.hang+100,theme,slot),[]);
   assert.deepEqual(Timeline.sparks(anim,k.hang+100,theme,null),[]);
   assert.deepEqual(sparksAt(k.zoom-1),[]);assert.deepEqual(sparksAt(k.fly),[]);
   const motes=sparksAt((k.zoom+k.fly)/2);
-  assert(motes.length && motes.every(p=>p.shape==='dot' && p.color===theme.palette.glow));
+  assert(motes.length && motes.every(p=>p.shape==='dot' && p.color===theme.palette.spark));
   assert(arrivalSparks.some(p=>p.shape==='dot') && arrivalSparks.some(p=>p.shape==='petal'));
   assert(sparksAt(k.hang).every(p=>p.x===slot.x && p.y===slot.y));
   assert.deepEqual(arrivalSparks,sparksAt(k.hang+100));
   assert.deepEqual(sparksAt(k.hang+900),[]);assert.deepEqual(sparksAt(k.hang+1000),[]);
-  const dust=arrivalSparks.slice(16),falling=sparksAt(k.hang+600).slice(16);
+  const dust=arrivalSparks.slice(16,30),falling=sparksAt(k.hang+600).slice(16,30);
+  assert.equal(arrivalSparks[30].shape,'ring');assert.equal(sparksAt(k.hang+600).length,30);
   assert.equal(dust.length,14);
-  assert(dust.every((p,i)=>p.shape==='dot' && p.color===theme.palette.glow && p.y>slot.y &&
+  assert(dust.every((p,i)=>p.shape==='dot' && p.color===theme.palette.spark && p.y>slot.y &&
     falling[i].y>p.y && falling[i].opacity<p.opacity));
-  for(let t=0;t<=k.still;t+=50)assert(sparksAt(t).length<=30);
+  for(let t=0;t<=k.still;t+=50)assert(sparksAt(t).length<=31);
   const [grip,opening,open]=[k.release-400,k.release-150,k.release].map(t=>Timeline.sample(anim,t,theme,slot).mascot.mouth);
   assert(grip===0 && opening>0 && opening<1 && open===1);
-  assert.equal(Timeline.sample(anim,7200,theme,slot).mascot.visible,false);
-  assert.equal(Timeline.sample({...anim,incoming:false},4500,theme,slot).incoming,null);
+  assert.equal(Timeline.sample(anim,k.exit,theme,slot).mascot.visible,false);
+  assert.equal(Timeline.sample({...anim,incoming:false},k.release,theme,slot).incoming,null);
   assert.equal(Timeline.sample({...anim,kind:'delivery'},0,theme,slot).outgoing,null);
   ok('timeline branches, cord settle, deterministic limited particles and continuous world-space mouth release');
   checkPlanGrowth();
@@ -404,7 +405,8 @@ async function main(){
   let delta=await get('delta',{since:before},'overlay');assert.equal(delta.events[0].patch.append.points.length,1);
   s=await snap();await post('pausePublic',{wishId:s.activeWishId,draftRevision:s.draft.draftRevision});
   s=await snap();await strokes(s,{points:[{x:.9991,y:.12345,p:.7}]});
-  assert.equal((await get('snapshot',{},'overlay')).draft,null);
+  const covered=await get('snapshot',{},'overlay');
+  assert.equal(covered.draft,null);assert.equal(covered.paused,true); // Viewers see a blank card, never the content.
   delta=await get('delta',{since:before},'overlay');assert.equal(delta.snapshotRequired,true);assert(!JSON.stringify(delta).includes('.12345'));
   s=await snap();await post('resumePublic',{wishId:s.activeWishId,draftRevision:s.draft.draftRevision,confirm:true});
   assert.equal((await get('snapshot',{},'overlay')).draft.actions.length,2);
@@ -422,8 +424,8 @@ async function main(){
     if(i<99){assert.equal(s.phase,'WAIT_NEXT');await post('next');await post('skipAnimation');}
   }
   assert.equal(s.phase,'READY_FINISH');
-  await post('layout',{config:{spacing:40,cols:1,overlap:0},confirm:true});s=await snap();
-  assert.deepEqual(s.layout,{...Layout.defaults,spacing:40});assert.deepEqual(s.cards.map(c=>c.slot),s.slots);
+  await post('layout',{config:{angle:2,spacing:40,cols:1},confirm:true});s=await snap();
+  assert.deepEqual(s.layout,{...Layout.defaults,angle:2});assert.deepEqual(s.cards.map(c=>c.slot),s.slots);
   await post('seal',{confirm:true});s=await snap();assert.equal(s.phase,'SEALED');
   assert.equal(new Set(s.cards.map(c=>c.slotId)).size,100);
   const last=s.cards[99];await post('retrieve',{cardId:last.cardId});s=await snap();
@@ -505,11 +507,12 @@ async function main(){
   const ctx={scale(){},translate(){},rotate(){},save(){},restore(){},strokeText(){},fillText(){},
     drawImage(){assert.equal(opened,1);drawn++;}};
   const output=await Export.render(exportState,{kind:'wall4k'},{
-    canvas:(width,height)=>({width,height,getContext:()=>ctx}),rack:()=>{},
+    canvas:(width,height)=>({width,height,getContext:()=>ctx}),rack:()=>{},memorial:async()=>'memorial',
+    board:(target,img,slot)=>{if(img==='memorial')assert.equal(slot.x,exportState.theme.writing.x);else{assert(slot.skew && slot.depth);drawn++;}},
     decode:async()=>{assert.equal(opened++,0);return {close(){opened--;}};}
   });
   assert.deepEqual([output.width,output.height,drawn,opened],[3840,2160,99,0]);
-  const saved=await post('saveExport',{uploadId:images.originalUpload,width:1000,height:1800});
+  const saved=await post('saveExport',{uploadId:images.originalUpload,width:1600,height:1400});
   assert.deepEqual(fs.readFileSync(saved.location),original);
   ok('public export visibility, 4K dimensions, sequential image release and server-side PNG save');
   await plugin.destroy();

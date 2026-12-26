@@ -6,7 +6,7 @@ export class Editor {
   ack = 0
   tool = 'pen'
   stampMode = false
-  color = '#44352e'
+  color = '#3a231c'
   width = 12
 
   constructor(controller, canvas, sheet, brush, ring) {

@@ -26,7 +26,7 @@ const css = files.find(file => file.type === 'asset' && file.fileName.endsWith('
 if (files.length !== 2 || !js || !css || js.imports.length || js.dynamicImports.length) {
   throw Error('The control page must contain exactly one app bundle and one stylesheet.')
 }
-const shared = ['api', 'layout', 'brush', 'audio', 'exporter', 'scene', 'paper']
+const shared = ['api', 'layout', 'brush', 'audio', 'exporter', 'card', 'scene', 'paper']
 const scripts = [...shared.map(name => read('../' + name + '.js')), js.code]
 const page = read('./control.html')
   .replace('<!-- styles -->', () => '<style>' + css.source + '</style>')

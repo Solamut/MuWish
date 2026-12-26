@@ -45,15 +45,16 @@ async function controlFlow(root,original,thumb,base){
       await this.refresh();
     }
   }
+  const Layout=globalThis.WishLayout=require('../layout'); // A page global in the browser.
   class Sheet {
+    thumbnail(canvas){return canvas;}
     reset(){this.ready=false;}
     async show(key,draft,wish,theme){assert(theme.palette.paper);rendered.push(key);this.ready=true;}
     local(){assert(this.ready);}
   }
   const scene={canvas:(width,height)=>({width,height,getContext:()=>({drawImage(){}})}),
-    assets:async()=>{},svgURL:()=>'',blank:theme=>{assert(theme.palette.paper);return {};},
-    rack:(layout,slots,theme)=>{assert(layout.width && theme.palette.roof);return {};},image:()=>({})};
-  const exporter={png:async canvas=>{pngs.push([canvas.width,canvas.height]);return new Blob([canvas.width===1000?original:thumb]);}};
+    face:async()=>({url:''}),rack:()=>({}),image:()=>({}),board:slot=>{assert(slot.width && slot.depth);return {};},svg:()=>({})};
+  const exporter={png:async canvas=>{pngs.push([canvas.width,canvas.height]);return new Blob([canvas.width===Layout.raster.width?original:thumb]);}};
   const location=new URL('/plugins/com.tian.muwish/control.html#test',base);
   const app=new Controller({newClient:mode=>new Client('control',mode),
     confirm:msg=>{prompts.push(msg);return allow;},replaceHash:hash=>{location.hash=hash;},
@@ -133,7 +134,7 @@ async function controlFlow(root,original,thumb,base){
     assert.equal(app.state.cards.length,1);assert(!Object.hasOwn(lastCommit,'slotId'));
     const hung=(await publicState()).cards;assert.equal(hung.length,1);assert.equal(hung[0].cardId,app.roster.rows[0].cardId);
     assert.deepEqual(hung[0].slot,app.state.slots[0]);assert(!Object.hasOwn(lastCommit,'shrink'));
-    assert.deepEqual(pngs,[[1000,1800],[200,360]]);
+    assert.deepEqual(pngs,[[1600,1400],[480,420]]);
     assert(ops.indexOf('strokes')<ops.indexOf('uploadChunk') && ops.indexOf('uploadChunk')<ops.indexOf('commit'));
     await ok(app.skipAnimation());assert.equal(app.state.phase,'WAIT_NEXT');assert(app.showNext);
     await ok(app.perform('next'));assert(!app.showNext && app.state.animation);
@@ -174,14 +175,14 @@ async function overlayModes(root,base){
   class Viewer extends api.Client {
     poll(){this.running=true;this.snapshot=this.synchronize();clients.push(this);}
   }
-  const node={toggleAttribute(){},removeAttribute(){},replaceChildren(){},remove(){}};
+  const node={dataset:{},append(){},toggleAttribute(){},removeAttribute(){},replaceChildren(){},remove(){}};
   const motion=new EventTarget();motion.matches=true;
   const video=()=>({paused:false,pause(){this.paused=true;},async play(){this.paused=false;}});
   const videos={backdrop:video(),dust:video()};
   const document={addEventListener(){},getElementById:id=>videos[id] || node};
   vm.runInNewContext(source,{
     document,window:win,location,matchMedia:()=>motion,cancelAnimationFrame(){},
-    WishAPI:{...api,Client:Viewer},WishScene:{image:()=>node},WishPaper:{Sheet:class{reset(){}}},
+    WishAPI:{...api,Client:Viewer},WishScene:{image:()=>node,group:()=>node},WishPaper:{Sheet:class{reset(){}}},
     WishSound:class{silence(){}}
   },{filename:'overlay.js'});
   await clients[0].snapshot;

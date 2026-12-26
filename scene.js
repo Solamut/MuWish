@@ -7,13 +7,12 @@ const WishScene=(()=>{
     node.append(...children);return node;
   }
   const path=(d,fill,attrs={})=>svg('path',{d,fill,...attrs});
-  const rect=(x,y,width,height,fill,rx=0)=>svg('rect',{x,y,width,height,rx,fill});
   const image=(href,x,y,width,height)=>svg('image',{href,x,y,width,height,preserveAspectRatio:'none'});
   const group=(children,attrs={})=>svg('g',attrs,children);
   const frame=(width,height,children)=>svg('svg',{width,height,viewBox:'0 0 '+width+' '+height},children);
   const urls=new Map();
   const assetNames=['rack/rack',
-    'cards/blank','cards/cord','cards/stamp','stamp','mascot/carry',
+    'cards/blank','cards/stamp','stamp','mascot/carry',
     ...Array.from({length:34},(_,i)=>'mascot/open-'+(i+1)),'mascot/release'];
   function dataURL(blob){
     return new Promise((resolve,reject)=>{
@@ -34,26 +33,21 @@ const WishScene=(()=>{
     }));
     return loading;
   }
-  function layer(name,box,fallback){
-    const url=urls.get(name);
-    return url?image(url,...box):group(fallback);
+  function rack(){
+    const url=urls.get('rack/rack'),r=WishLayout.rack;
+    return url?image(url,r.x,r.y,r.width,r.height):group([]);
   }
-  function blossom(x,y,r,color){
-    return group(Array.from({length:5},(_,i)=>svg('ellipse',{cx:0,cy:-r*.6,rx:r*.32,ry:r*.56,fill:color,transform:'rotate('+i*72+')'})),
-      {transform:'translate('+x+' '+y+')'});
-  }
-  function rack(){return layer('rack/rack',[0,139,1672,941],[]);}
-  function blank(theme){
-    const p=theme.palette;
-    const paper=layer('cards/blank',[0,0,1000,1800],[
-      rect(8,41,984,1750,p.paper,34),svg('rect',{x:25,y:57,width:950,height:1717,rx:25,fill:'none',stroke:'#caa97a','stroke-width':5}),
-      svg('rect',{x:42,y:74,width:916,height:1683,rx:20,fill:'none',stroke:'#ddc8a0','stroke-width':2}),
-      path('M 65 1632 Q 142 1628 210 1510 M 128 1598 Q 131 1552 112 1534 M 165 1567 Q 204 1559 226 1537','none',{stroke:'#d1b492','stroke-width':5}),
-      blossom(113,1535,16,'#d9b7a5'),blossom(207,1516,20,'#dbbcaa'),blossom(221,1538,12,'#d6baa2'),
-      svg('circle',{cx:500,cy:86,r:16,fill:'#a67d5e'})]);
-    return frame(1000,1800,[paper,layer('cards/cord',[457,0,86,116],[
-      path('M500 91 C453 77 481 31 503 5 C518 29 543 63 501 91','none',{stroke:p.cord,'stroke-width':11,'stroke-linecap':'round'}),
-      path('M485 89 Q501 80 515 89 L511 98 Q499 92 489 99Z',p.cord)])]);
+  // Filters are too slow to repeat per frame, so each face is painted once and reused as a bitmap.
+  const faces=new Map();
+  function face(kind=''){
+    if(!faces.has(kind))faces.set(kind,(async()=>{
+      await assets();
+      const {width,height}=kind===true?{width:640,height:560}:WishLayout.raster,c=canvas(width,height);
+      const url=urls.get('cards/blank') || 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(WishCard.face(kind===true,kind==='pale'));
+      c.getContext('2d').drawImage(await decode(url),0,0,width,height);
+      return {canvas:c,url:c.toDataURL('image/png')};
+    })());
+    return faces.get(kind);
   }
   function stamp(){
     if(urls.has('cards/stamp') || urls.has('stamp'))return frame(180,180,[image(urls.get('cards/stamp') || urls.get('stamp'),0,0,180,180)]);
@@ -70,8 +64,41 @@ const WishScene=(()=>{
     });
   }
   function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
-  function transform(s){return 'translate('+s.x+' '+s.y+') rotate('+s.rotation+')';}
-  function cardImage(s,href){return group([image(href,-s.width/2,0,s.width,s.height)],{transform:transform(s)});}
+  // Sides of the card in slot coordinates. The rack is lit from the upper right, so both visible sides are dark.
+  function sides(s,palette){
+    const p=WishLayout.paper,l=(p.left-.5)*s.width,r=(p.right-.5)*s.width,t=p.top*s.height,b=p.bottom*s.height;
+    const dx=s.depth || 0,dy=s.lift || 0;
+    const list=[
+      [palette.shadow,.2,[[l-dx-1.5,t+dy+2],[l+4,t],[r-1,b],[r-2.5,b+dy+3],[l-dx-1.5,b+dy+3]]],
+      [palette.side,1,[[l+.5,t],[l-dx,t+dy],[l-dx,b+dy],[l+.5,b]]],
+      [palette.under,1,[[l,b-.5],[l-dx,b+dy],[r-dx,b+dy],[r,b-.5]]]];
+    if(s.shade)for(const [w,o] of [[5.5,.12],[3.5,.16],[1.6,.2]])list.splice(1,0,[palette.shadow,o,[[l,t+1],[l-dx-w,t+dy+1],[l-dx-w,b+dy],[l,b]]]);
+    if(s.peg)list.push(['#2A1609',.85,Array.from({length:12},(_,i)=>[Math.cos(i*Math.PI/6)*.085*s.peg*s.width,.024*s.height+Math.sin(i*Math.PI/6)*(1+2*s.peg)])]);
+    return list;
+  }
+  function pose(node,s,palette){
+    node.setAttribute('transform','matrix('+WishLayout.matrix(s).join(' ')+')');
+    const list=sides(s,palette),polygons=node.querySelectorAll('polygon');
+    for(let i=0;i<Math.max(list.length,polygons.length);i++){
+      if(!list[i]){polygons[i].remove();continue;}
+      const [fill,opacity,points]=list[i];
+      const polygon=polygons[i] || node.insertBefore(svg('polygon'),node.querySelector('image'));
+      polygon.setAttribute('fill',fill);polygon.setAttribute('opacity',opacity);
+      polygon.setAttribute('points',points.map(p=>p[0].toFixed(2)+','+p[1].toFixed(2)).join(' '));
+    }
+    for(const img of node.querySelectorAll('image'))for(const [k,v] of Object.entries({x:-s.width/2,y:0,width:s.width,height:s.height}))img.setAttribute(k,v);
+  }
+  function board(s,href,palette){
+    const node=group([image(href,-s.width/2,0,s.width,s.height)]);pose(node,s,palette);return node;
+  }
+  function drawBoard(ctx,img,s,palette){
+    ctx.save();ctx.transform(...WishLayout.matrix(s));
+    for(const [fill,opacity,points] of sides(s,palette)){
+      ctx.globalAlpha=opacity;ctx.fillStyle=fill;ctx.beginPath();
+      points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.fill();
+    }
+    ctx.globalAlpha=1;ctx.imageSmoothingQuality='high';ctx.drawImage(img,-s.width/2,0,s.width,s.height);ctx.restore();
+  }
   async function drawRack(ctx){
     await assets();
     if(!urls.has('rack/rack'))throw Error('無法載入掛架圖檔');
@@ -79,6 +106,6 @@ const WishScene=(()=>{
     root.setAttribute('width',ctx.canvas.width);root.setAttribute('height',ctx.canvas.height);
     ctx.drawImage(await decode(svgURL(root)),0,0,1920,1080);
   }
-  return {svg,frame,group,image,rect,rack,blank,stamp,svgURL,decode,dataURL,canvas,transform,cardImage,drawRack,assets,urls};
+  return {svg,frame,group,image,rack,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,assets,urls};
 })();
 

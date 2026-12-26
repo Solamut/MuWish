@@ -10,11 +10,11 @@ import { attachImage, exportPNG } from './media'
 function cardName(card, s) {
   return (card.slot ? '掛點 ' + card.slotId : '待掛稿') + '　' + s.wishes.find(w => w.wishId === card.wishId)?.nickname + '　v' + card.contentVersion
 }
-function DrawingOptions({app}) {
+export function DrawingOptions({app}) {
   const s = app.state, d = s.draft, editor = app.editor, slot = useRef(null)
   useEffect(() => {
-    if (app.focusSlot && app.moreOpen) { app.focusSlot = false; slot.current?.focus() }
-  }, [app.focusSlot, app.moreOpen])
+    if (app.focusSlot) { app.focusSlot = false; slot.current?.focus() }
+  }, [app.focusSlot])
   const edit = (op, fields) => app.run(() => app.edit(op, fields))
   return <section className="grid min-w-0 content-start gap-3"><h3>書寫設定</h3><div className={row}>
     <Toggle disabled={!app.ready} pressed={!!editor?.stampMode} variant="outline"
@@ -95,7 +95,7 @@ export function More({app}) {
   return <Panel className="mt-5"><Disclosure id="more-actions" label={app.moreLabel} open={app.moreOpen}
     onOpenChange={open => { app.moreOpen = open; app.emit() }}>
     {app.live && <><div className="grid gap-5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
-      {app.drawing && <DrawingOptions app={app}/>}<ShowOptions app={app}/>
+      <ShowOptions app={app}/>
       {app.cards.length > 0 && !s.animation && !s.retrieval && <Cards app={app}/>}
     </div><h3 className="mt-5 mb-3 border-t pt-4">匯出與備份</h3></>}
     <div className="grid gap-6 md:grid-cols-2"><Export app={app}/><Backup app={app}/></div>

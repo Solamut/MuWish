@@ -35,14 +35,14 @@ function inkBounds(d) {
   function include(left,top,right,bottom){l=Math.min(l,left);r=Math.max(r,right);t=Math.min(t,top);b=Math.max(b,bottom);}
   for(const a of displayed(d)){
     if(a.kind==='image') return {...Layout.full};
-    if(a.kind==='stamp') include(a.x-.09,a.y-.05,a.x+.09,a.y+.05);
+    if(a.kind==='stamp') include(a.x-.054,a.y-.062,a.x+.054,a.y+.062);
     if(a.kind==='stroke'){
       const bounds=Brush.bounds(a);
       if(bounds)include(bounds.left,bounds.top,bounds.right,bounds.bottom);
     }
   }
-  if(d.nameMode==='auto' || d.showText) include(.1,.06,.9,.92);
-  if(d.autoStamp) include(.68,.82,.9,.96);
+  if(d.nameMode==='auto' || d.showText) include(.6,.33,.94,.93);
+  if(d.autoStamp) include(.825,.82,.933,.943);
   return r<l?null:{left:Math.max(0,l),top:Math.max(0,t),right:Math.min(1,r),bottom:Math.min(1,b)};
 }
 const plannedCount=s=>s.wishes.filter(w=>visible(w) && w.status!=='skipped').length;
@@ -55,7 +55,7 @@ const hungCards=s=>s.cards.filter(c=>c.slot && !c.deleted);
 function rehang(s,hung) {
   const placed=[];
   for(const c of hung){
-    c.slot=Layout.place(s.slots,placed,c.inkBounds,s.layout,null);
+    c.slot=Layout.place(s.slots,placed);
     c.slotId=c.slot?.slotId??null;c.layoutRevision=s.layoutRevision;
     if(c.slot)placed.push(c);
     else {
@@ -67,10 +67,19 @@ function rehang(s,hung) {
   return placed.length===hung.length;
 }
 function migrateLayout(s) {
-  if(s.layout?.version>=Layout.defaults.version && ['x','y','width','height','rows'].every(k=>s.layout[k]===Layout.defaults[k]))return false;
-  s.layout=Layout.configure(s.layout);
-  replan(s,Math.min(plannedCount(s),Layout.capacity(s.layout)));
-  rehang(s,hungCards(s));
+  if(s.layout?.version===Layout.defaults.version && s.theme.version===theme.version)return false;
+  // Cards from before v0.6 are portrait images. Take them down and queue their wishes to be written again.
+  // Their image files stay in the event folder.
+  if(s.animation)settle(s);
+  s.retrieval=null;s.theme=structuredClone(theme);s.themeVersion=theme.version;s.layout=Layout.configure();
+  for(const c of s.cards)if(!c.deleted){
+    c.deleted=true;c.slot=null;c.slotId=null;
+    const w=wish(s,c.wishId);
+    if(w?.status==='committed')w.status='pending';
+  }
+  for(const w of s.wishes)if(w.status==='active' && w.wishId!==s.activeWishId)w.status='pending';
+  if(active(s)?.status==='pending')active(s).status='active';
+  replan(s,Math.min(plannedCount(s),Layout.capacity()));
   if(['WAIT_NEXT','READY_FINISH'].includes(s.phase))idleAfter(s);
   return true;
 }
@@ -110,7 +119,7 @@ function setActive(s,w) {
 }
 function animate(s,kind,cardId,nextWishId,now) {
   const t=s.theme.timings;
-  const duration=kind==='delivery'?t.exit-t.fly:nextWishId?t.exit:t.still;
+  const duration=kind==='delivery'?t.exit-t.enter:nextWishId?t.exit:t.still;
   s.animation={animationId:randomUUID(),kind,cardId,nextWishId,start:now,end:now+duration};
   s.phase=kind==='delivery'?'DELIVERY':'FOCUS';
 }
@@ -167,6 +176,7 @@ function project(s,d,role) {
   }
   const base={schemaVersion:s.schemaVersion,eventId:s.eventId,rev:s.rev,phase:s.phase,cards,layout:s.layout,
     layoutRevision:s.layoutRevision,slots:s.slots,theme:s.theme,animation,settings:s.settings,memorial:s.memorial,
+    paused:s.phase==='DRAWING' && !!d?.publicPaused,
     draft:control?d:publicDraft(s.phase==='DRAWING'?d:null,current)};
   if(control) Object.assign(base,{mode:s.mode,wishes:s.wishes,activeWishId:s.activeWishId,autoNext:s.autoNext,
     locked:s.locked,selected:s.selected??null,retrieval:s.retrieval,finalizedAt:s.finalizedAt});
@@ -198,7 +208,7 @@ function edit(d,b,ctx) {
     case 'attachImage':{
       check(id(b.uploadId),'附圖識別碼錯誤');
       const ref='media/'+b.uploadId+'.png';
-      ctx.effects.push({ref,uploadId:b.uploadId,width:1000,height:1800});push({kind:'image',ref});break;
+      ctx.effects.push({ref,uploadId:b.uploadId,...Layout.raster});push({kind:'image',ref});break;
     }
     case 'pausePublic':d.publicPaused=true;break;
     case 'resumePublic':need(b.confirm===true,'請先確認公開目前整張草稿');d.publicPaused=false;break;
@@ -288,8 +298,7 @@ function apply(s,b,d,now=Date.now()) {
       check(!b.slotId || Number.isInteger(b.slotId) && s.slots.some(k=>k.slotId===b.slotId),'掛點錯誤');
       const ink=inkBounds(d),used=s.cards.filter(c=>c.slot && !c.deleted && c!==old);
       const preferred=old?.slot?.slotId || b.slotId;
-      let slot=old?.slot && Layout.fits(old.slot,ink,used,s.layout)?old.slot:null;
-      slot??=Layout.place(s.slots,used,ink,s.layout,preferred);
+      const slot=old?.slot || Layout.place(s.slots,used,preferred);
       const version=(old?.contentVersion || 0)+1,basename=b.cardId+'-v'+version+'.png';
       const card={cardId:b.cardId,wishId:current.wishId,contentVersion:version,originalRef:'cards/'+basename,
         thumbRef:'thumbs/'+basename,slot,slotId:slot?.slotId??null,inkBounds:ink,draftRevision:d.draftRevision,
@@ -299,8 +308,8 @@ function apply(s,b,d,now=Date.now()) {
         card.history=[...history,previous];
       }
       check(id(b.originalUpload) && id(b.thumbUpload),'缺少原圖或縮圖');
-      ctx.effects.push({ref:card.originalRef,uploadId:b.originalUpload,width:1000,height:1800},
-        {ref:card.thumbRef,uploadId:b.thumbUpload,width:200,height:360});
+      ctx.effects.push({ref:card.originalRef,uploadId:b.originalUpload,...Layout.raster},
+        {ref:card.thumbRef,uploadId:b.thumbUpload,...Layout.thumb});
       ctx.result={cardId:b.cardId,contentVersion:version,pending:!slot};
       if(!slot && old?.slot){need(false,'原卡仍在原位，請確認重排後再掛');}
       if(old)s.cards[s.cards.indexOf(old)]=card;else s.cards.push(card);
@@ -352,7 +361,7 @@ function apply(s,b,d,now=Date.now()) {
       for(const [k,v] of Object.entries(b.settings || {})){
         check(Object.hasOwn(s.settings,k) && (k==='mute'?typeof v==='boolean':unit(v)),'音量設定錯誤');s.settings[k]=v;
       }
-      if(b.memorial!==undefined){check(typeof b.memorial==='string' && [...b.memorial].length<=100,'紀念文字最多 100 字');s.memorial=b.memorial;}
+      if(b.memorial!==undefined){check(typeof b.memorial==='string' && [...b.memorial].length<=70,'紀念文字最多 70 字');s.memorial=b.memorial;}
       break;
     }
     case 'finish':case 'seal':

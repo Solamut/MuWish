@@ -1,13 +1,14 @@
 {
-  "version": 1,
+  "version": 2,
   "stage": {"width":1920,"height":1080},
-  "rack": {"x":236,"y":520,"width":501,"height":380,"version":2,"rows":3,"spacing":3,"angle":3},
-  "writing": {"x":960,"y":230,"width":350,"height":630},
-  "focus": {"x":960,"y":177,"scale":1.16},
+  "rack": {"version":3,"rows":4,"angle":1},
+  "writing": {"x":1060,"y":190,"width":610,"height":534},
+  "focus": {"x":930,"y":80,"scale":1.41},
   "reserve": {"x":1370,"y":0,"width":550,"height":1080},
-  "mascot": {"ground":970,"deliveryX":865,"width":150,"height":149,"foot":[0.53,0.99],"mouth":[0.95,0.31]},
-  "palette": {"wood":"#9D7354","roof":"#826452","paper":"#F5E6C7","cord":"#AA4948","glow":"#D6B46C"},
-  "timings": {"zoom":500,"fly":2500,"hang":4000,"still":4800,"release":4500,"float":5600,"positioned":6100,"exit":7200,"buffer":250},
+  "mascot": {"ground":1010,"deliveryX":989,"width":170,"height":169,"foot":[0.53,0.99],"mouth":[0.95,0.31]},
+  "carried": {"width":120,"height":105},
+  "palette": {"paper":"#FBE8C6","ink":"#3A231C","cord":"#C92F28","glow":"#FFD98A","spark":"#C98A22","side":"#A06C40","under":"#6F4026","shadow":"#5A3522"},
+  "timings": {"zoom":500,"fly":3700,"hang":5000,"still":5800,"enter":5500,"release":7000,"float":7900,"positioned":8300,"exit":8600,"buffer":250},
   "layers": {"rack":10,"cards":30,"writing":45,"mascot":70},
   "safeMargin":0.12
 }
