@@ -27,6 +27,7 @@ function Header({app}) {
       <div className={row + ' sm:ml-auto'}><Label htmlFor="mode">活動</Label>
         <FieldSelect className="w-fit" id="mode" value={app.mode} disabled={app.busy} onValueChange={mode => app.switchMode(mode)}>
           <SelectItem value="live">正式活動</SelectItem><SelectItem value="test">彩排活動</SelectItem></FieldSelect>
+        {app.mode === 'test' && <Action className="text-foreground hover:text-foreground" disabled={!app.ready} onClick={() => app.resetTest()}>重設彩排活動</Action>}
         <Button asChild variant="link" className="px-1 text-inherit underline"><a href={app.obsLink} target="_blank" rel="noopener noreferrer">開啟公開畫面</a></Button>
       </div>
     </div>

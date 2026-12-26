@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {setTimeout:delay}=require('node:timers/promises');
-function browserAPI(root,base,transport=fetch){
+function browserAPI(root,base,transport=fetch,WishLayout=require('../layout')){
   const page=base+'/plugins/com.tian.muwish/control.html';
-  const context=vm.createContext({fetch:(url,options)=>transport(new URL(url,page),options),AbortSignal,
+  const context=vm.createContext({WishLayout,fetch:(url,options)=>transport(new URL(url,page),options),AbortSignal,
     crypto:require('node:crypto').webcrypto,URLSearchParams,TextEncoder,btoa,setTimeout,clearTimeout});
   vm.runInContext(fs.readFileSync(path.join(root,'api.js'),'utf8'),context,{filename:'api.js'});
   return context.WishAPI;
@@ -192,6 +192,10 @@ async function overlayModes(root,base){
     for(const v of Object.values(videos)){assert.equal(v.autoplay,!reduced);assert.equal(v.paused,reduced);}
   }
   assert.equal(clients[0].mode,'test');
+  // New pages served by an older plugin still in memory must refuse to draw.
+  const newer=browserAPI(root,base,fetch,{defaults:{version:require('../layout').defaults.version+1}});
+  const stale=new newer.Client('overlay','test');
+  await assert.rejects(stale.synchronize(),/重新開啟/);assert.equal(stale.state,null);
   for(const hash of ['#test','','#test']){
     location.hash=hash;win.dispatchEvent(new Event('hashchange'));
     await clients.at(-1).snapshot;

@@ -94,10 +94,9 @@ export function Scene({app}) {
       {Object.entries(sounds).map(([name,label]) => <Volume key={name} app={app} name={name} label={label}/>)}
       <Check id="sound-mute" label="全部靜音" disabled={!app.ready} checked={!!s?.settings.mute} onCheckedChange={mute => app.perform('settings', {settings: {mute}})}/>
     </Disclosure>
-    <Disclosure className="border-t" label="封存文字與彩排">
+    <Disclosure className="border-t" label="封存文字">
       <Field id="memorial-text" label="封存籤上的紀念文字（70 字內）"><Input id="memorial-text" maxLength={70} value={memorial} onChange={e => setMemorial(e.target.value)}/></Field>
-      <div className={row + ' mt-3'}><Action disabled={!app.ready} onClick={() => app.perform('settings', {memorial})}>儲存紀念文字</Action>
-        {app.mode === 'test' && <Action disabled={!app.ready} onClick={() => app.resetTest()}>重設彩排活動</Action>}</div>
+      <div className={row + ' mt-3'}><Action disabled={!app.ready} onClick={() => app.perform('settings', {memorial})}>儲存紀念文字</Action></div>
     </Disclosure>
   </section></Panel>
 }

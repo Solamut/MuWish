@@ -252,7 +252,7 @@ export class Controller {
   }
   resetTest() {
     if (this.mode === 'test') return this.run(() => {
-      if (this.services.confirm('建立全新的彩排活動？')) return this.newEvent('resetTest')
+      if (this.services.confirm('重設彩排活動？目前彩排的投稿與信籤會從畫面清空，換成全新的彩排活動。正式活動不受影響。')) return this.newEvent('resetTest')
     })
   }
   connectionFailed(e) {

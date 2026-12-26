@@ -115,6 +115,9 @@
           snapshot.theme=this.defaultTheme;
         }
         snapshot.layout??={...snapshot.theme.rack};
+        // OneComme keeps the old plugin code in memory until it restarts, while pages load the new files at once.
+        const expected=globalThis.WishLayout?.defaults.version;
+        if(expected && snapshot.layout.version!==expected)throw Error('插件檔案已更新，但 OneComme 仍在執行舊版。請完全關閉 OneComme（包含系統匣圖示）後重新開啟');
         this.state=snapshot;
         return {snapshot:true,changed:true};
       }
