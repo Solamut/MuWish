@@ -181,6 +181,40 @@ function checkPlanGrowth(){
   assert.deepEqual(older.cards[1].slot,older.slots[1]);assert(!older.cards[1].deleted);assert.equal(Core.migrateLayout(older),false);
   ok('live rack growth respects animation and lock, and keeps cards in place even with a free earlier slot');
 }
+// OneComme calls init as a plain function. ZIP tools may add a folder level.
+async function checkInstall(){
+  delete process.env.MUWISH_DATA_DIR;
+  const home=path.join(data,'install','onecomme'),store={get(){},set(){}},{init,request,destroy}=plugin;
+  const flat=path.join(home,'plugins','MuWish'),deep=path.join(home,'plugins','MuWish-9','MuWish');
+  const main=path.join(home,'muwish-data'),stray=path.join(home,'plugins','muwish-data');
+  for(const d of [flat,deep]){fs.mkdirSync(d,{recursive:true});fs.copyFileSync(path.join(dir,'plugin.js'),path.join(d,'plugin.js'));}
+  const start=async(folder,memory=store)=>{
+    await destroy();init({dir:folder,store:memory});sessionId=null;mode='live';await claim();return snap();
+  };
+  const add=name=>post('import',{csv:csvHeader+'\n'+name+',願,0',confirm:true});
+  try{
+    let s=await start(flat);assert.equal(s.install.dataFolder,main);assert.equal(s.install.notes.length,1);assert.match(s.install.notes[0],/另一份 MuWish/);
+    await add('甲');const {eventId}=await snap();
+    s=await start(deep);assert.equal(s.eventId,eventId);assert(!fs.existsSync(stray)); // One level deeper, same data.
+    // v0.6.4 made an empty event in plugins, and the host remembers it.
+    fs.mkdirSync(path.join(stray,randomUUID()),{recursive:true});fs.writeFileSync(path.join(stray,'events.json'),'{}');
+    s=await start(deep,{get:()=>randomUUID(),set(){}});assert.equal(s.eventId,eventId);assert.equal(s.wishes.length,1);
+    // Both hold wishes: the one used last is kept, and nothing is deleted.
+    await destroy();fs.cpSync(main,stray,{recursive:true});
+    const manifest=root=>path.join(root,eventId,'manifest.json'),date=n=>new Date(Date.now()+n);
+    fs.utimesSync(manifest(main),date(-9e6),date(-9e6));
+    s=await start(flat);assert.equal(s.install.dataFolder,stray);assert.match(s.install.notes.join(),/另一個資料夾也有活動資料/);
+    await destroy();fs.utimesSync(manifest(main),date(9e6),date(9e6));
+    s=await start(flat);assert.equal(s.install.dataFolder,main);assert(fs.existsSync(manifest(stray)));
+    // A failed start says why, and never claims that OneComme runs an old version.
+    await destroy();const report=console.error;console.error=()=>{};
+    try{init({dir:flat,store:null,get dir(){throw Error('測試故障');}});}finally{console.error=report;}
+    const failed=await request({method:'GET',params:{op:'snapshot'}});
+    assert.equal(failed.code,503);assert.match(failed.response.error,/啟動失敗：測試故障/);assert.equal(failed.response.protocol,require('../api').protocol);
+    assert.equal(failed.response.version,plugin.version);
+  }finally{await destroy();process.env.MUWISH_DATA_DIR=data;sessionId=null;}
+  ok('detached host calls, extra folder level, misplaced data, duplicate copies and a failed start');
+}
 async function checkMigration(){
   const Core=require('../core'),root=path.join(data,'upgrade');
   const oldStore={store:{},get:fakeStore.get,set:fakeStore.set},events={};
@@ -433,6 +467,7 @@ async function main(){
   assert.equal(Timeline.sample({...anim,kind:'delivery'},0,theme,slot).outgoing,null);
   ok('timeline branches, cord settle, deterministic limited particles and continuous world-space mouth release');
   checkPlanGrowth();
+  await checkInstall();
   await checkMigration();
   await checkRackMigration(true);await checkRackMigration(false);
   plugin.init({dir,store:fakeStore});

@@ -4,7 +4,8 @@ const plugin=require('./plugin');
 const prefix='/plugins/'+plugin.uid+'/',api='/api/plugins/'+plugin.uid;
 async function start(port=11180) {
   process.env.MUWISH_DATA_DIR ||= path.join(os.tmpdir(),'muwish-dev');
-  plugin.init({dir:__dirname,store:{get(){},set(){}}});
+  const {init}=plugin; // OneComme may call it without the plugin object.
+  init({dir:__dirname,store:{get(){},set(){}}});
   const server=http.createServer(async(req,res)=>{
     const send=(code,type,data)=>{res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(data);};
     const json=(code,data)=>send(code,'application/json; charset=utf-8',JSON.stringify(data));

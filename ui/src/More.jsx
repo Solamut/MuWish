@@ -76,6 +76,7 @@ function Export({app}) {
 function Backup({app}) {
   const [file, setFile] = useState(null), input = useRef(null)
   return <section className="grid content-start gap-3"><h3>私有活動備份</h3><p>ZIP 包含所有投稿、隱藏設定、草稿與原圖。</p>
+    {app.state?.install && <p className="text-sm text-muted-foreground wrap-anywhere">活動資料夾：{app.state.install.dataFolder}</p>}
     <Action className="justify-self-start" disabled={!app.ready} onClick={() => app.run(async () => {
       const result = await app.command('backup')
       app.output = '私有 ZIP 已儲存於 ' + result.location

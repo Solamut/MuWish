@@ -110,6 +110,7 @@ export function Prepare({app}) {
     <div className={row + ' my-5 justify-between'}><h2 id="prepare-title">投稿名冊</h2>
       <div className={row}><span className="text-sm text-muted-foreground" id="prepare-start-reason">{app.startReason}</span>
         <Action primary aria-describedby="prepare-start-reason" disabled={!app.canStart} onClick={() => app.start()}>開始祈福</Action></div></div>
+    {app.state?.install?.notes.map(note => <p key={note} className="my-3 rounded-md border border-wood bg-secondary px-4 py-3 wrap-anywhere">{note}</p>)}
     {!app.live && <Roster app={app}/>}
     <div className="mt-5 grid items-start gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)]">
       <CsvImport app={app}/><Scene app={app}/>

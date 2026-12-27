@@ -7,7 +7,7 @@
   const maxCSVBytes=700*1024;
   const maxRequestBytes=900*1024;
   const protocol=5; // Raise when pages and engine from different versions cannot work together.
-  const outdated='插件檔案已更新，但 OneComme 仍在執行舊版。請完全關閉 OneComme（包含系統匣圖示）後重新開啟';
+  const outdated='插件檔案已更新，但 OneComme 仍在執行舊版。請完全關閉 OneComme（包含系統匣圖示）後重新開啟。若重開後仍出現，請確認 plugins 內只有一個 MuWish 資料夾';
   // OneComme was restarted with another version of the plugin. The page fetches the new files past the browser
   // cache and starts again with them.
   const page={beforeReload:()=>true};

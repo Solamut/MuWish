@@ -9,7 +9,7 @@ Tian 製作的 OneComme 本機插件。主播可在控制台整理投稿、手�
 從 GitHub Releases 下載 `MuWish-<版本>.zip`，解壓後會得到一個 `MuWish` 資料夾。
 
 1. 關閉 OneComme。若裝過舊版，請先移除 `%APPDATA%\onecomme\plugins\` 下的舊版插件資料夾（名稱由 `wish` 與 `wall` 兩字以小寫連寫）。舊版在 `%APPDATA%\onecomme\` 下的同名加 `-data` 資料夾只存放測試資料，本版不會遷移這些資料。
-2. 將整個 `MuWish` 資料夾複製到 `%APPDATA%\onecomme\plugins\`。確認入口檔案位於 `%APPDATA%\onecomme\plugins\MuWish\plugin.js`。
+2. 將整個 `MuWish` 資料夾複製到 `%APPDATA%\onecomme\plugins\`。確認入口檔案位於 `%APPDATA%\onecomme\plugins\MuWish\plugin.js`。Windows 的「解壓縮全部」會多包一層 `MuWish-<版本>` 資料夾，請只複製裡面的 `MuWish`，`plugins` 內也只留一份。
 3. 重新開啟 OneComme，在插件管理中啟用「MuWish」（作者 Tian）。執行時只用本機檔案與 Node 內建模組，無須安裝套件。
 
 更新版本時也要先完全關閉 OneComme（包含系統匣圖示），換掉整個 `MuWish` 資料夾後再開啟。只換檔案而不重啟，OneComme 會繼續執行舊版程式；此時控制台會提示重啟，觀眾畫面保持空白，不顯示許願架與信籤。
@@ -147,7 +147,7 @@ cd ..
 
 ## 活動資料、備份及還原
 
-正式活動資料預設在 `%APPDATA%\onecomme\muwish-data\<eventId>\`。環境變數 `MUWISH_DATA_DIR` 可覆寫根目錄，必須選插件目錄以外的位置。宿主 store 僅存活動識別碼。資料根目錄的 `events.json` 記錄正式與彩排活動各自的識別碼。
+正式活動資料預設在 `%APPDATA%\onecomme\muwish-data\<eventId>\`，與插件放在 `plugins` 內的哪一層無關。v0.6.5 以前若多包一層資料夾，資料會存到 `plugins\muwish-data`。v0.6.6 起會檢查這兩處，沿用最近用過且有投稿的一份，不會合併或刪除另一份；兩處都有投稿時，「準備」頁會列出位置。「匯出與備份」會顯示目前使用的資料夾。環境變數 `MUWISH_DATA_DIR` 可覆寫根目錄，必須選插件目錄以外的位置。宿主 store 僅存活動識別碼。資料根目錄的 `events.json` 記錄正式與彩排活動各自的識別碼。
 
 | 檔案或資料夾 | 內容 |
 | --- | --- |

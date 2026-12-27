@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const Core=require('./core'),{Storage,isId,imageRef,mediaRef,writeFile}=require('./storage'),{parseCSV}=require('./csv');
+const {dataFolder,copies}=require('./folders');
 const {protocol,strokeIndex}=require('./api');
 const {check,need,strokeReceiptLimit}=Core, ringLimit=64, sessionLimit=32, longestWait=8000;
 function recordStroke(state,cmdId,receipt){
@@ -28,7 +29,11 @@ function diff(before,after) {
 class Engine {
   constructor({dir,store},version='') {
     this.about={protocol,version}; // Pages reload themselves when this changes.
-    this.root=path.resolve(process.env.MUWISH_DATA_DIR || path.resolve(dir,'..','..','muwish-data'));
+    const {root,others}=dataFolder(dir);
+    this.root=root;
+    this.install={dataFolder:root,notes:[
+      ...others.map(p=>'另一個資料夾也有活動資料：'+p+'。目前使用最近用過的 '+root+'。請勿刪除，核對後再處理。'),
+      ...copies(dir).map(p=>'還有另一份 MuWish：'+p+'。請在下播後關閉 OneComme，只保留一份。目前執行的是 '+dir+'。')]};
     const rel=path.relative(dir,this.root);
     if(!rel || (!rel.startsWith('..'+path.sep) && rel!=='..' && !path.isAbsolute(rel))) throw Error('活動資料夾必須位於插件目錄之外');
     fs.mkdirSync(this.root,{recursive:true});
@@ -82,7 +87,9 @@ class Engine {
   event(mode){
     check(['live','test'].includes(mode),'活動模式錯誤');
     if(this.events.has(mode)) return this.events.get(mode);
-    const existing=this.index[mode] || this.store?.get('event_'+mode);
+    // The host may remember an event that is kept in another data folder.
+    const remembered=this.store?.get('event_'+mode);
+    const existing=this.index[mode] || (isId(remembered) && fs.existsSync(path.join(this.root,remembered)) && remembered);
     const disk=new Storage(this.root,existing || randomUUID());
     const s=existing?disk.load():Core.fresh(mode,path.basename(disk.dir));
     upgradeReceipts(s);
@@ -188,6 +195,7 @@ class Engine {
     if(get){
       if(b.op==='snapshot'){
         const v={...this.view(ev,role),...this.about};
+        if(role==='control')v.install=this.install;
         if(role==='control')v.storageWarning=ev.disk.recovered?'活動已從檢查點復原，請核對最後一張卡':this.warning || (ev.disk.checkpointWarning?'檢查點備份寫入失敗':'');
         return v;
       }
