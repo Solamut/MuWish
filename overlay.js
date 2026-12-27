@@ -16,7 +16,7 @@
   }
   const motion=matchMedia('(prefers-reduced-motion: reduce)'),backdrop=el('backdrop');
   let scenic,rackKey,state,run,frame=0,last=0,layoutKey,paperKey,lastDraft,fetching=false,epoch=0,book,small,latest,previousPhase,flyingRef,lost=0;
-  let mouths=[],halos=[],shadow;
+  let mouths=[],halos=[],shadow,glides=[],glideFrame=0;
   const awake=()=>!document.hidden && sound.visible && sound.active;
   function cancel(){
     cancelAnimationFrame(frame);frame=0;run=null;sound.silence();show(actors,false);
@@ -29,10 +29,22 @@
     entry.node.setAttribute('transform','matrix('+WishLayout.matrix({...entry.slot,rotation:entry.slot.rotation+rotation}).join(' ')+')');
     entry.moved=!!rotation;
   }
+  // Cards slide to their new places when the number of wishes changes the arrangement.
+  function glide(time=performance.now()){
+    glideFrame=0;
+    glides=glides.filter(({entry,from,start})=>{
+      if(hung.get(entry.id)!==entry)return false;
+      const p=Math.min(1,Math.max(0,(time-start)/700)),e=p*p*(3-2*p),to=entry.slot,at={...to};
+      if(p<1)for(const k of ['x','y','width','height','rotation','skew','depth','lift'])at[k]=from[k]+(to[k]-from[k])*e;
+      WishScene.pose(entry.node,at,state.theme.palette);return p<1;
+    });
+    if(glides.length)glideFrame=requestAnimationFrame(glide);
+  }
+  function endGlide(){cancelAnimationFrame(glideFrame);glide(Infinity);}
   function clear(){
     clearTimeout(lost);lost=0;
-    epoch++;cancel();sheet.reset();paperKey=null;state=null;rackKey=layoutKey=latest=previousPhase=flyingRef=null;delete el('hung').dataset.key;
-    el('hung').replaceChildren();hung.clear();client?.images.clear();show(el('rack'),false);
+    epoch++;cancel();cancelAnimationFrame(glideFrame);glides=[];sheet.reset();paperKey=null;state=null;rackKey=layoutKey=latest=previousPhase=flyingRef=null;delete el('hung').dataset.key;
+    el('hung').replaceChildren();el('holes').replaceChildren();hung.clear();client?.images.clear();show(el('rack'),false);
     show(el('writing'),false);
   }
   function soundAt(name){
@@ -53,7 +65,8 @@
       }
     }finally{fetching=false;}
   }
-  function cards(){
+  function cards(still){
+    endGlide();
     const valid=new Set(state.cards.map(c=>c.cardId));
     for(const [id,entry] of hung)if(!valid.has(id)){
       entry.node.remove();hung.delete(id);client.images.delete(entry.ref);
@@ -72,10 +85,15 @@
         hung.set(entry.id,entry);
       }
       const key=JSON.stringify(slot);
-      if(entry.key!==key){entry.key=key;entry.slot=slot;WishScene.pose(entry.node,slot,palette);}
+      if(entry.key!==key){
+        if(!still && entry.slot && entry.slot.x!==slot.x)glides.push({entry,from:entry.slot,start:performance.now()});
+        else WishScene.pose(entry.node,slot,palette);
+        entry.key=key;entry.slot=slot;
+      }
       const position=el('hung').children[i];
       if(position!==entry.node)el('hung').insertBefore(entry.node,position || null);
     });
+    if(glides.length)glideFrame=requestAnimationFrame(glide);
     loadThumbs();
   }
   // Mascot frames, from closed to open beak, painted once with the opacity correction applied.
@@ -206,7 +224,7 @@
   function copyCard(source,ref){fill(flying,source);flyingRef=ref;}
   // The animation follows the clock, so it can also be joined halfway.
   function begin(a){
-    cancel();
+    cancel();endGlide();
     if(!awake() || a.end<=Date.now())return;
     const c=state.cards.find(card=>card.cardId===a.cardId);
     const current=run={animation:a,cardId:c?.cardId,slot:c?.slot,still:motion.matches,sounds:new Set()};
@@ -241,7 +259,7 @@
     }
     const key=s.eventId+'/'+s.layoutRevision;
     if(layoutKey!==key){
-      layoutKey=key;
+      layoutKey=key;el('holes').replaceChildren(...WishScene.holes(s.slots));
       const w=s.theme.writing.width*s.theme.focus.scale;
       shadow=halo(w,'drop-shadow(-10px 16px 14px rgb(90 53 34 / .28))');
       halos=[w,w/2,w/4,w/8].map(size=>halo(size,'drop-shadow(0 0 12.5px '+s.theme.palette.glow+')'));
@@ -251,7 +269,7 @@
     if(s.animation?.kind==='hang')latest=s.animation.cardId;
     const cardKey=s.cards.map(c=>c.cardId+'/'+c.contentVersion+'/'+c.slot.slotId).join('|')+'@'+key+'/'+latest;
     if(el('hung').dataset.key!==cardKey){
-      el('hung').dataset.key=cardKey;cards();
+      el('hung').dataset.key=cardKey;cards(change.snapshot || motion.matches || !awake());
     }
     const w=s.theme.writing,writing=el('writing'),sealed=s.phase==='SEALED';
     const face={...w,...WishTimeline.thick(w.width)};

@@ -9,11 +9,13 @@
   // rack.png is 1672 px wide and fills the 1920 px stage.
   const zoom=1920/1672;
   const rack={x:-130,y:0,width:1672*zoom,height:941*zoom};
-  // Perspective fit of the holes in rack.png: x along a beam, then one line per beam. The horizon is near y=861.
+  // Perspective fit of the beams in rack.png: x along a beam, then one line per beam. The horizon is near y=861.
   const q=.0426119,beams=[[216.8,.1509],[328.28,.1333],[469.78,.0877],[615.78,.0369]];
   const lifts=[3.4,2.8,2.1,1.3]; // Visible underside; the lowest beam is almost level with the eye.
-  // Hole positions along a beam, in filling order: the holes, then halves, quarters and eighths between them.
-  const levels=[[.5,1.5,2.5,3.5,4.5],[2.25,.75,3.75,1.25,4.25,.25,2.75,1.75,3.25,4.75],[.125,1.375,2.625,3.875]];
+  // Up to 24 cards hang six to a beam. More cards are smaller and hang seven to a beam.
+  const columns=count=>count>24?7:6;
+  // Cards 29 to 100 go between the others: halves first, then quarters.
+  const between=[[.5,1.5,2.5,3.5,4.5,5.5],[2.25,4.75,.75,3.25,5.75,1.75,4.25,.25,2.75,5.25,1.25,3.75]];
   const defaults={version:3,rows:4,angle:1};
   const limits={angle:[0,3]};
   function configure(input = {}) {
@@ -26,13 +28,14 @@
     return o;
   }
   function capacity(){return 100;}
-  function hang(row,t){
-    const f=1+q*t,ox=(275.183+122.5783*t)/f,[a,m]=beams[row];
+  // A beam is six units long, from t=-.5 to 5.5, and is shared equally by its columns.
+  function hang(row,column,count,level=0){
+    const size=6/count,t=(column+.5)*size-.5,f=1+q*t,ox=(275.183+122.5783*t)/f,[a,m]=beams[row];
     // Widths shrink faster than heights on a receding plane.
-    const width=117.1/f**2,height=92.4/f,peg=Number.isInteger(t)?0:Number.isInteger(2*t)?1:.4;
+    const width=117.1*size/f**2,height=92.4*size/f;
     return {row,t,x:rack.x+zoom*ox,y:rack.y+zoom*(a+m*ox)+1-height*card.hole/card.height,width,height,skew:m,
       // Tightly packed cards show thinner sides, which keeps more of each neighbour visible.
-      depth:(7.4-.3*t)*(peg===0?1:peg===1?.8:.55),lift:lifts[row],peg,
+      depth:(7.4-.3*t)*size*[1,.8,.55][level],lift:lifts[row]*size,
       // Along a beam each card overlaps the one to its left, which leaves the peaches and the thick left sides in view.
       z:10000*row+Math.round(1000*t)};
   }
@@ -45,11 +48,13 @@
   function plan(count, input, seed = 'muwish') {
     const o=configure(input);
     if(!Number.isInteger(count) || count<0 || count>100)throw Error('掛點數應為 0 至 100');
-    const points=[];
-    for(let row=0;row<o.rows;row++)for(let t=0;t<6;t++)points.push([row,t]);
-    for(const level of levels)for(const t of level)for(let row=0;row<o.rows;row++)points.push([row,t]);
-    return points.slice(0,count).map(([row,t],i)=>({slotId:i+1,...hang(row,t),rotation:angleFor(seed,i)*o.angle}));
+    const points=[],n=columns(count);
+    for(let row=0;row<o.rows;row++)for(let column=0;column<n;column++)points.push([row,column,n]);
+    between.forEach((list,i)=>{for(const column of list)for(let row=0;row<o.rows;row++)points.push([row,column,n,i+1]);});
+    return points.slice(0,count).map((point,i)=>({slotId:i+1,...hang(...point),rotation:angleFor(seed,i)*o.angle}));
   }
+  // The hole in the beam behind each cord.
+  const hole=s=>({x:s.x,y:s.y+s.height*card.hole/card.height,width:.12*s.width,height:.046*s.height,skew:s.skew});
   const full={left:0,top:0,right:1,bottom:1};
   const paper={left:card.paper[0]/card.width,top:card.paper[1]/card.height,right:card.paper[2]/card.width,bottom:card.paper[3]/card.height};
   // The blank part of the paper, to the right of the peach.
@@ -79,5 +84,5 @@
     return slots.filter(s=>(!preferred || s.slotId===preferred) && !taken.has(s.slotId))
       .reduce((a,b)=>!a || b.slotId<a.slotId?b:a,null);
   }
-  return {card,raster,thumb,rack,defaults,configure,capacity,plan,matrix,polygon,box,place,overlapping,full,paper,safe};
+  return {card,raster,thumb,rack,defaults,configure,capacity,columns,plan,hole,matrix,polygon,box,place,overlapping,full,paper,safe};
 });

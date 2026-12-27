@@ -157,13 +157,28 @@ function checkPlanGrowth(){
   Core.apply(s,show);assert.equal(s.slots.length,2);assert.equal(s.layoutRevision,locked.layoutRevision+1);
   assert.deepEqual(s.cards[0].slot,first);assert.deepEqual(s.slots[0],first);
   assert.equal(s.cards[0].layoutRevision,s.layoutRevision);
-  Core.apply(s,{...show,hidden:true});assert.equal(s.slots.length,2);
+  Core.apply(s,{...show,hidden:true});assert.equal(s.slots.length,1); // Unused places go away with their wish.
   Core.apply(s,show);run('next');run('skipAnimation');assert.equal(commit().result.pending,false);
   run('skipAnimation');
   const second=structuredClone(s.cards[1].slot);
   run('deleteCard',{cardId:s.cards[0].cardId});
   run('import',{csv:csvHeader+'\n丙,川,0\n丁,雲,0',confirm:true});
   assert.equal(s.slots.length,3);assert.equal(second.slotId,2);assert.deepEqual(s.cards[1].slot,second);
+  // The rack arranges itself when wishes are added, also with cards already hung.
+  const many=n=>csvHeader+'\n'+Array.from({length:n},(_,i)=>'名'+n+'x'+i+',願,0').join('\n');
+  Core.apply(s,{op:'import',csv:many(21),confirm:true});assert.equal(s.slots.length,24);assert.equal(new Set(s.slots.map(o=>o.width.toFixed(3))).size,6);
+  assert.deepEqual(s.cards[1].slot,second);
+  const full=structuredClone(s);Core.apply(full,{op:'layout',locked:true});
+  Core.apply(s,{op:'import',csv:many(2),confirm:true});Core.apply(full,{op:'import',csv:many(2),confirm:true});
+  assert.deepEqual(s.slots,Layout.plan(26,s.layout,s.eventId));
+  assert.deepEqual(s.cards[1].slot,s.slots[1]);assert.notDeepEqual(s.cards[1].slot,second);
+  assert.equal(full.slots.length,24);assert.deepEqual(full.cards[1].slot,second);
+  Core.apply(full,{op:'layout',locked:false});assert.equal(full.slots.length,26);
+  Core.apply(s,{op:'deleteWishes',wishIds:s.wishes.slice(-2).map(w=>w.wishId)});assert.deepEqual(s.cards[1].slot,second);
+  // An event from v0.6.3 has 26 places on six columns.
+  const older=structuredClone(full);older.slots=older.slots.map(o=>({...o,x:o.x+5,peg:0}));older.cards[1].slot={...older.slots[1]};
+  assert.equal(Core.migrateLayout(older),true);assert.deepEqual(older.slots,Layout.plan(26,older.layout,older.eventId));
+  assert.deepEqual(older.cards[1].slot,older.slots[1]);assert(!older.cards[1].deleted);assert.equal(Core.migrateLayout(older),false);
   ok('live rack growth respects animation and lock, and keeps cards in place even with a free earlier slot');
 }
 async function checkMigration(){
@@ -334,39 +349,43 @@ async function main(){
   assert.throws(()=>Layout.configure({angle:4}));assert.throws(()=>Layout.plan(101),/100/);
   const [px,py,pr,pb]=Layout.card.paper;
   assert.deepEqual([pr-px,pb-py],[1162,770]); // Reference drawing: x 144..1306, y 270..1040.
-  // Hole centres measured in rack.png. The cord must reach its hole.
+  // Points along the middle of each beam, measured in rack.png. The cord must reach the beam there.
   const holeX=[275.5,381,480,570.5,654,733],holeY=[[258.5,274.5,289.5,303,316,327.5],[365,379,392.5,404.5,415.5,425.5],
     [494,503,511.5,519.5,527,534],[626,630,633.5,637,639.5,642.5]],zoom=1920/1672;
   for(const [angle,seed] of [[0,'fixed'],[1,'fixed'],[3,21]]){
-    const slots=Layout.plan(100,{angle},seed);
-    for(let n=0;n<=100;n++)assert.deepEqual(Layout.plan(n,{angle},seed),slots.slice(0,n));
-    for(const [i,s] of slots.entries()){
-      assert.equal(s.slotId,i+1);assert(Math.abs(s.rotation)<=angle && s.depth>2 && s.lift>0);
-      if(i<24){
-        assert.equal(s.row,Math.floor(i/6));assert.equal(s.peg,0);
-        const hook=s.y+s.height*Layout.card.hole/Layout.card.height;
-        assert(Math.abs(s.x-Layout.rack.x-zoom*holeX[i%6])<1.5,'hole x '+i);
-        assert(Math.abs(hook-zoom*holeY[s.row][i%6])<3.5,'hole y '+i);
+    const box=s=>Layout.box(Layout.polygon(s,Layout.paper));
+    const prefix=(n,m)=>assert.deepEqual(Layout.plan(n,{angle},seed),Layout.plan(m,{angle},seed).slice(0,n));
+    for(let n=0;n<=100;n++)prefix(n,n>24?100:24);
+    for(const count of [24,28,100]){
+      const slots=Layout.plan(count,{angle},seed),n=Layout.columns(count);
+      assert.equal(n,count>24?7:6);
+      for(const [i,s] of slots.entries()){
+        assert.equal(s.slotId,i+1);assert(Math.abs(s.rotation)<=angle && s.depth>2 && s.lift>0);
+        const hole=Layout.hole(s),hx=(hole.x-Layout.rack.x)/zoom,k=Math.max(1,holeX.findIndex((x,j)=>j===5 || x>=hx));
+        const [x0,x1]=holeX.slice(k-1,k+1),[y0,y1]=holeY[s.row].slice(k-1,k+1);
+        assert(Math.abs(hole.y/zoom-y0-(y1-y0)*(hx-x0)/(x1-x0))<3.5,'hole leaves the beam '+i);
+        assert(hole.width>5 && hole.width<16 && hole.height<5);
+        if(count===24)assert(Math.abs(hx-holeX[i%6])<1.3,'hole x '+i);
+        if(i<4*n)assert.equal(s.row,Math.floor(i/n));
       }
+      assert.equal(new Set(slots.map(s=>s.row+'/'+s.t)).size,count);assert.equal(new Set(slots.map(s=>s.z)).size,count);
+      if(angle<=1)for(const s of slots){
+        const b=box(s),below=slots.find(o=>o.row===s.row+1 && Math.abs(o.x-s.x)<8);
+        if(below)assert(b.bottom<box(below).top+1,'rows overlap at '+s.slotId);
+        assert(b.right<755,'card reaches the writing sheet');
+      }
+      if(angle<=1)for(let i=1;i<Math.min(count,4*n);i++)if(slots[i].row===slots[i-1].row)assert(box(slots[i-1]).right<box(slots[i]).left);
+      // Later cards along a beam lie in front, so the thick left sides stay visible.
+      for(const s of slots)for(const o of slots)if(s.row===o.row && s.x<o.x)assert(s.z<o.z);
+      const shaded=Layout.overlapping(slots).size;assert(count===100?shaded>90:shaded===0);
+      const used=slots.slice(0,5).map(slot=>({slot}));
+      assert.equal(Layout.place([...slots].reverse(),used).slotId,6);assert.equal(Layout.place(slots,used,21).slotId,21);
+      assert.equal(Layout.place(slots,used,2),null);
     }
-    assert.equal(new Set(slots.map(s=>s.row+'/'+s.t)).size,100);assert.equal(new Set(slots.map(s=>s.z)).size,100);
-    const box=s=>Layout.box(Layout.polygon(s,Layout.paper)),nearest=(row,x)=>slots.find(s=>s.row===row && Math.abs(s.x-x)<8);
-    if(angle<=1)for(const s of slots){
-      const b=box(s),below=s.row<3 && nearest(s.row+1,s.x);
-      if(below)assert(b.bottom<box(below).top+1,'rows overlap at '+s.slotId);
-      assert(b.right<Layout.box([[755,0]]).right,'card reaches the writing sheet');
-    }
-    if(angle<=1)for(let i=1;i<24;i++)if(slots[i].row===slots[i-1].row)assert(box(slots[i-1]).right<box(slots[i]).left);
-    // Later cards along a beam lie in front, so the thick left sides stay visible.
-    for(const s of slots)for(const o of slots)if(s.row===o.row && s.x<o.x)assert(s.z<o.z);
-    assert.equal(Layout.overlapping(slots.slice(0,24)).size,0);assert(Layout.overlapping(slots).size>90);
-    const used=slots.slice(0,5).map(slot=>({slot}));
-    assert.equal(Layout.place([...slots].reverse(),used).slotId,6);assert.equal(Layout.place(slots,used,21).slotId,21);
-    assert.equal(Layout.place(slots,used,2),null);
   }
   const flat={x:100,y:50,width:120,height:105,rotation:0,skew:.15};
   assert.deepEqual(Layout.polygon(flat).map(p=>p.map(Math.round)),[[40,41],[160,59],[160,164],[40,146]]);
-  ok('24 cards meet the real beam holes, stable prefixes 0..100, perspective slope, thickness, stacking order and preferred slots');
+  ok('six or seven columns by count without overlap up to 28, holes on the beams, stable numbering, perspective slope, thickness, stacking order and preferred slots');
   const Timeline=require('../timeline'),theme=require('../theme.json'),slot=Layout.plan(1)[0];
   const anim={start:0,kind:'hang',incoming:true,animationId:'wish-a'},k=theme.timings;
   const carried=Timeline.sample(anim,k.release-.001,theme,slot),released=Timeline.sample(anim,k.release,theme,slot);
@@ -571,7 +590,7 @@ async function main(){
   const ctx={scale(){},translate(){},rotate(){},save(){},restore(){},strokeText(){},fillText(){},
     drawImage(){assert.equal(opened,1);drawn++;}};
   const output=await Export.render(exportState,{kind:'wall4k'},{
-    canvas:(width,height)=>({width,height,getContext:()=>ctx}),rack:(target,backdrop)=>assert.equal(backdrop,exportState.settings.backdrop),memorial:async()=>'memorial',
+    canvas:(width,height)=>({width,height,getContext:()=>ctx}),rack:(target,backdrop,slots)=>{assert.equal(backdrop,exportState.settings.backdrop);assert.equal(slots,exportState.slots);},memorial:async()=>'memorial',
     board:(target,img,slot)=>{if(img==='memorial')assert.equal(slot.x,exportState.theme.writing.x);else{assert(slot.skew && slot.depth);drawn++;}},
     decode:async()=>{assert.equal(opened++,0);return {close(){opened--;}};}
   });

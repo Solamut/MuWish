@@ -1,5 +1,6 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
+const {isDeepStrictEqual}=require('node:util');
 const Layout=require('./layout'),{parseCSV}=require('./csv');
 const Brush=require('./brush');
 const Timeline=require('./timeline');
@@ -70,7 +71,7 @@ function rehang(s,hung) {
   return placed.length===hung.length;
 }
 function migrateLayout(s) {
-  if(s.layout?.version===Layout.defaults.version && s.theme.version===theme.version)return false;
+  if(s.layout?.version===Layout.defaults.version && s.theme.version===theme.version)return updatePlan(s);
   // Cards from before v0.6 are portrait images. Take them down and queue their wishes to be written again.
   // Their image files stay in the event folder.
   if(s.animation)settle(s);
@@ -87,13 +88,15 @@ function migrateLayout(s) {
   return true;
 }
 function updatePlan(s) {
-  if(s.locked || s.animation)return;
-  const target=Math.min(plannedCount(s),Layout.capacity(s.layout));
-  if(!s.cards.some(c=>!c.deleted)){replan(s,target);return;}
-  if(target<=s.slots.length)return;
-  s.slots.push(...Layout.plan(target,s.layout,s.eventId).slice(s.slots.length));
-  s.layoutRevision++;
-  for(const c of hungCards(s))c.layoutRevision=s.layoutRevision;
+  if(s.locked || s.animation)return false;
+  // Every place follows the number of wishes. Hung cards keep their place number.
+  const hung=hungCards(s),count=Math.max(Math.min(plannedCount(s),Layout.capacity()),...hung.map(c=>c.slot.slotId));
+  // A restored backup has another eventId, so each place keeps the tilt it already has.
+  const slots=Layout.plan(count,s.layout,s.eventId).map((slot,i)=>({...slot,rotation:s.slots[i]?.rotation ?? slot.rotation}));
+  if(isDeepStrictEqual(slots,s.slots))return false;
+  s.slots=slots;s.layoutRevision++;
+  for(const c of hung){c.slot={...slots[c.slot.slotId-1]};c.layoutRevision=s.layoutRevision;}
+  return true;
 }
 function batchWishes(s,ids){
   check(Array.isArray(ids) && ids.length>0 && ids.length<=100 && ids.every(id) && new Set(ids).size===ids.length,
@@ -111,7 +114,7 @@ function migrateV1(s){
     delete w.approval;delete w.consent;
     w.flags=(w.flags || []).filter(flag=>flag!=='缺同意欄' && flag!=='同意值不明');
   }
-  if(!migrateLayout(s) && plannedCount(s)!==s.slots.length)updatePlan(s);
+  migrateLayout(s);
   if(['WAIT_NEXT','READY_FINISH'].includes(s.phase))idleAfter(s);
   s.schemaVersion=2;
 }
@@ -329,7 +332,7 @@ function apply(s,b,d,now=Date.now()) {
       need(!s.retrieval && !s.animation && s.phase!=='SEALED','目前無法跳過');
       const w=wish(s,b.wishId || s.activeWishId);need(w && !w.deleted && ['pending','active'].includes(w.status),'無法跳過這筆投稿');
       w.status='skipped';if(w===current){s.activeWishId=null;idleAfter(s);if(s.autoNext && upcoming(s).length)delivery(s,upcoming(s)[0],now);}
-      break;
+      updatePlan(s);break;
     }
     case 'restore':{
       const w=wish(s,b.wishId);need(!w?.deleted && w?.status==='skipped','請選擇名冊中已跳過的投稿');w.status='pending';
@@ -350,7 +353,8 @@ function apply(s,b,d,now=Date.now()) {
       const c=b.op==='deleteCard'?findCard(s,b.cardId):s.cards.filter(c=>!c.deleted).sort((a,z)=>z.committedAt.localeCompare(a.committedAt))[0];
       need(c,'找不到卡片');c.deleted=true;c.deletedAt=new Date(now).toISOString();
       const w=wish(s,c.wishId);w.status=b.op==='undoLastCard'?'pending':'skipped';
-      if(s.phase==='READY_FINISH' && upcoming(s).length)s.phase='WAIT_NEXT';break;
+      if(s.phase==='READY_FINISH' && upcoming(s).length)s.phase='WAIT_NEXT';
+      updatePlan(s);break;
     }
     case 'layout':{
       need(!s.animation,'請先結束演出');
@@ -360,7 +364,7 @@ function apply(s,b,d,now=Date.now()) {
         try{s.layout=Layout.configure({...s.layout,...b.config});replan(s);}catch(e){fail(400,e.message);}
         need(rehang(s,hung),'掛點不足，無法放下全部信籤');
       }
-      if(b.locked!==undefined){check(typeof b.locked==='boolean','鎖定值錯誤');s.locked=b.locked;}break;
+      if(b.locked!==undefined){check(typeof b.locked==='boolean','鎖定值錯誤');s.locked=b.locked;updatePlan(s);}break;
     }
     case 'settings':{
       for(const [k,v] of Object.entries(b.settings || {})){

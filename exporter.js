@@ -35,7 +35,7 @@
     if(background){ctx.fillStyle=background;ctx.fillRect(0,0,canvas.width,canvas.height);}
     if(sheet.scale){
       ctx.scale(sheet.scale,sheet.scale);
-      await surface.rack(ctx,state.settings.backdrop);
+      await surface.rack(ctx,state.settings.backdrop,state.slots);
     }
     for(const item of sheet.items){
       const img=await surface.decode(item.ref);

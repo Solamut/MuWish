@@ -59,7 +59,7 @@ export async function previewScene(s, config, dirty, mask, client, scene = WishS
   }
   const [book, small] = await Promise.all([scene.face(), scene.face(true)]), w = s.theme.writing
   const shaded = layout.overlapping(slots)
-  const nodes = [scene.rack(s.settings.backdrop), scene.image(book.url, w.x - w.width/2, w.y, w.width, w.height)]
+  const nodes = [scene.rack(s.settings.backdrop, slots), scene.image(book.url, w.x - w.width/2, w.y, w.width, w.height)]
   for (const slot of [...slots].sort((a,b) => a.z - b.z)) {
     const card = bySlot.get(slot.slotId), position = card?.slot || slot, node = scene.board({...position, shade: shaded.has(position.slotId)}, small.url, s.theme.palette)
     nodes.push(node)
@@ -70,5 +70,5 @@ export async function previewScene(s, config, dirty, mask, client, scene = WishS
         'stroke-dasharray': r === layout.safe ? '5 3' : 'none'}))
     }
   }
-  return {nodes, info: slots.length + ' 個掛點 · ' + (dirty ? '預覽中，尚未套用' : s.locked ? '掛架已鎖定' : '掛架可編輯') + (mask ? ' · 虛線為書寫參考區，紅線為筆跡範圍' : '')}
+  return {nodes, info: slots.length + ' 個掛點 · 每排 ' + layout.columns(slots.length) + ' 張 · ' + (dirty ? '預覽中，尚未套用' : s.locked ? '掛架已鎖定' : '掛架可編輯') + (mask ? ' · 虛線為書寫參考區，紅線為筆跡範圍' : '')}
 }

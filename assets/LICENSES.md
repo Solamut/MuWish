@@ -11,8 +11,8 @@
 | 專案檔名 | 原始檔名 |
 | --- | --- |
 | `assets/scene/background.mp4` | `會動背景.mp4` 與 `暖陽光塵_OBS加強版_透明_15秒.webm`（以 35% 不透明度合成為一支影片） |
-| `assets/rack/rack.png` | `許願架 v2.png` |
-| `assets/rack/front.png` | `許願架 v2.png`（沿前方許願架邊緣去背，移除後方許願架） |
+| `assets/rack/rack.png` | `許願架 v2.png`（以木紋補平橫梁上的孔，孔由程式繪製） |
+| `assets/rack/front.png` | `許願架 v2.png`（沿前方許願架邊緣去背，移除後方許願架，並補平橫梁上的孔） |
 
 ## 啾桃 PNG
 

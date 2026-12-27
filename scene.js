@@ -37,9 +37,18 @@ const WishScene=(()=>{
   }
   // Without the backdrop only the front rack is shown.
   const rackName=backdrop=>backdrop===false?'rack/front':'rack/rack';
-  function rack(backdrop){
+  function rack(backdrop,slots){
     const url=urls.get(rackName(backdrop)),r=WishLayout.rack;
-    return url?image(url,r.x,r.y,r.width,r.height):group([]);
+    return group(url?[image(url,r.x,r.y,r.width,r.height),...holes(slots)]:[]);
+  }
+  // The rack art has no holes. One is drawn for each place where a card hangs or will hang.
+  function holes(slots){
+    return slots.map(slot=>{
+      const h=WishLayout.hole(slot),bar=(dx,dy,width,height,fill,opacity)=>svg('rect',{x:dx-width/2,y:dy-height/2,width,height,rx:height/2,fill,opacity});
+      const node=group([bar(-.4,.7,h.width+1.2,h.height+.8,'#F0B070',.55),bar(0,0,h.width,h.height,'#1F0E06',.96),
+        bar(.1*h.width,-.18*h.height,h.width*.6,h.height*.3,'#5A2F17',.6)]);
+      node.setAttribute('transform','matrix(1 '+h.skew+' 0 1 '+h.x+' '+h.y+')');return node;
+    });
   }
   // Filters are too slow to repeat per frame, so each face is painted once and reused as a bitmap.
   const faces=new Map();
@@ -77,7 +86,6 @@ const WishScene=(()=>{
       [palette.side,1,[[l+.5,t],[l-dx,t+dy],[l-dx,b+dy],[l+.5,b]]],
       [palette.under,1,[[l,b-.5],[l-dx,b+dy],[r-dx,b+dy],[r,b-.5]]]];
     if(s.shade)for(const [w,o] of [[5.5,.12],[3.5,.16],[1.6,.2]])list.splice(1,0,[palette.shadow,o,[[l,t+1],[l-dx-w,t+dy+1],[l-dx-w,b+dy],[l,b]]]);
-    if(s.peg)list.push(['#2A1609',.85,Array.from({length:12},(_,i)=>[Math.cos(i*Math.PI/6)*.085*s.peg*s.width,.024*s.height+Math.sin(i*Math.PI/6)*(1+2*s.peg)])]);
     return list;
   }
   function pose(node,s,palette){
@@ -103,13 +111,13 @@ const WishScene=(()=>{
     }
     ctx.globalAlpha=1;ctx.imageSmoothingQuality=quality;ctx.drawImage(img,-s.width/2,0,s.width,s.height);ctx.restore();
   }
-  async function drawRack(ctx,backdrop){
+  async function drawRack(ctx,backdrop,slots){
     await assets();
     if(!urls.has(rackName(backdrop)))throw Error('無法載入掛架圖檔');
-    const root=frame(1920,1080,[rack(backdrop)]);
+    const root=frame(1920,1080,[rack(backdrop,slots)]);
     root.setAttribute('width',ctx.canvas.width);root.setAttribute('height',ctx.canvas.height);
     ctx.drawImage(await decode(svgURL(root)),0,0,1920,1080);
   }
-  return {svg,frame,group,image,rack,rackName,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,png,assets,urls};
+  return {svg,frame,group,image,rack,rackName,holes,face,stamp,svgURL,decode,dataURL,canvas,pose,board,drawBoard,drawRack,png,assets,urls};
 })();
 
