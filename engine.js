@@ -26,7 +26,8 @@ function diff(before,after) {
   return patch;
 }
 class Engine {
-  constructor({dir,store}) {
+  constructor({dir,store},version='') {
+    this.about={protocol,version}; // Pages reload themselves when this changes.
     this.root=path.resolve(process.env.MUWISH_DATA_DIR || path.resolve(dir,'..','..','muwish-data'));
     const rel=path.relative(dir,this.root);
     if(!rel || (!rel.startsWith('..'+path.sep) && rel!=='..' && !path.isAbsolute(rel))) throw Error('活動資料夾必須位於插件目錄之外');
@@ -153,7 +154,7 @@ class Engine {
         return {code:200,response:v};
       }catch(e){
         const code=[400,409,503].includes(e.code)?e.code:503;
-        return {code,response:{error:code===503?'儲存或讀取失敗，請檢查資料夾與磁碟空間':e.message,reason:e.reason,protocol}};
+        return {code,response:{error:code===503?'儲存或讀取失敗，請檢查資料夾與磁碟空間':e.message,reason:e.reason,...this.about}};
       }finally{this.schedule();}
     });
   }
@@ -170,11 +171,11 @@ class Engine {
     check(['live','test'].includes(mode) && ['overlay','control'].includes(role),'模式或角色錯誤');
     if(!get && b.op==='claimWriter'){
       need(role==='control','公開端僅供讀取');check(isId(b.cmdId),'命令識別碼錯誤');
-      for(const [sessionId,cmdId] of this.sessions)if(sessionId===b.sessionId || cmdId===b.cmdId)return {sessionId,protocol};
+      for(const [sessionId,cmdId] of this.sessions)if(sessionId===b.sessionId || cmdId===b.cmdId)return {sessionId,...this.about};
       const sessionId=randomUUID();
       this.sessions.set(sessionId,b.cmdId);
       if(this.sessions.size>sessionLimit)this.sessions.delete(this.sessions.keys().next().value);
-      return {sessionId,protocol};
+      return {sessionId,...this.about};
     }
     if(!get && b.op==='release'){this.sessions.delete(b.sessionId);return {};}
     if(role==='control'){
@@ -186,7 +187,7 @@ class Engine {
     const ev=this.event(mode),s=ev.s;
     if(get){
       if(b.op==='snapshot'){
-        const v={...this.view(ev,role),protocol};
+        const v={...this.view(ev,role),...this.about};
         if(role==='control')v.storageWarning=ev.disk.recovered?'活動已從檢查點復原，請核對最後一張卡':this.warning || (ev.disk.checkpointWarning?'檢查點備份寫入失敗':'');
         return v;
       }
@@ -194,7 +195,7 @@ class Engine {
         const since=Number(b.since);
         check(b.since!==undefined && Number.isSafeInteger(since) && since>=0,'版本錯誤');
         const gap=(b.eventId && b.eventId!==s.eventId) || since>s.rev || (since<s.rev && (!ev.ring.length || since<ev.ring[0].rev-1));
-        return gap?{eventId:s.eventId,rev:s.rev,snapshotRequired:true}:{eventId:s.eventId,rev:s.rev,events:ev.ring.filter(e=>e.rev>since).map(e=>({rev:e.rev,patch:e[role]}))};
+        return gap?{...this.about,eventId:s.eventId,rev:s.rev,snapshotRequired:true}:{...this.about,eventId:s.eventId,rev:s.rev,events:ev.ring.filter(e=>e.rev>since).map(e=>({rev:e.rev,patch:e[role]}))};
       }
       if(b.op==='wait')return {rev:s.rev,changed:b.eventId!==s.eventId || Number(b.since)!==s.rev};
       if(b.op==='image'){

@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {setTimeout:delay}=require('node:timers/promises'),{randomUUID}=require('node:crypto');
-function browserAPI(root,base,transport=fetch,WishLayout=require('../layout')){
+function browserAPI(root,base,transport=fetch,WishLayout=require('../layout'),globals={}){
   const page=base+'/plugins/com.tian.muwish/control.html';
   const context=vm.createContext({WishLayout,fetch:(url,options)=>transport(new URL(url,page),options),AbortSignal,
-    crypto:require('node:crypto').webcrypto,URLSearchParams,TextEncoder,btoa,setTimeout,clearTimeout,AbortController,Blob});
+    crypto:require('node:crypto').webcrypto,URLSearchParams,TextEncoder,btoa,setTimeout,clearTimeout,AbortController,Blob,URL,...globals});
   vm.runInContext(fs.readFileSync(path.join(root,'api.js'),'utf8'),context,{filename:'api.js'});
   return context.WishAPI;
 }
@@ -86,6 +86,13 @@ async function controlFlow(root,original,thumb,base){
       // Each page edits with an outdated revision and still succeeds.
       await ok(app.edit('undo').then(()=>app.run(()=>{})));
       await page.run(()=>page.edit('showText',{value:true}));assert.equal(page.alert,'');
+      // A new version: ink that was not sent yet moves to the reloaded page.
+      const inked=app.state.draft.actions.length;
+      pen.pump=async()=>{};draw(pen,150);delete pen.pump;page.csv='暱稱,願望';
+      const left=JSON.parse(JSON.stringify(page.leave()));assert(left.live && left.ink.length && !pen.dirty);
+      page.live=false;page.csv='';page.arrive(left);assert(page.live);assert.equal(page.csv,'暱稱,願望');page.csv='';
+      await page.resendInk();await page.sync();assert.equal(page.alert,'');assert.equal(page.state.draft.actions.length,inked+1);
+      page.busy=true;assert.equal(page.leave(),undefined);page.busy=false;await app.client.refresh();
       draw(pen,100);await settled();await app.run(()=>app.edit('stamp',{auto:true}));assert.equal(app.alert,'');
       // The card is put away elsewhere while this page still has ink to send.
       pen.down({...pointer,clientX:120});
@@ -194,6 +201,30 @@ async function controlFlow(root,original,thumb,base){
     await sharedPages();
   }finally{app.stop();}
 }
+// OneComme comes back with another version of the plugin while pages are open.
+async function replacedEngine(root,base){
+  const script=base+'/plugins/com.tian.muwish/api.js',href=base+'/plugins/com.tian.muwish/overlay.html';
+  let answer={},reloads=0,fetched=[],kept=new Map(),free=true;
+  const open=()=>{
+    const api=browserAPI(root,base,async(url,options)=>{
+      if(options.cache==='reload'){fetched.push(String(url));return fetch(url,options);}
+      const result=await (await fetch(url,options)).json();Object.assign(result.response,answer);return Response.json(result);
+    },undefined,{location:{href:href+'#test',reload(){reloads++;}},document:{querySelectorAll:()=>[{src:script}]},
+      performance:{getEntriesByType:()=>[]},sessionStorage:{getItem:k=>kept.get(k)??null,setItem:(k,v)=>kept.set(k,v)}});
+    api.page.beforeReload=()=>free;return new api.Client('overlay','test');
+  };
+  const viewer=open();await viewer.synchronize();await viewer.synchronize();assert.equal(reloads,0);
+  answer={version:'9.9.9'};free=false;
+  await assert.rejects(viewer.synchronize(),/載入新版/);assert.equal(reloads,0); // Unsent work holds the page back.
+  free=true;await assert.rejects(viewer.synchronize(),/載入新版/);
+  assert.equal(reloads,1);assert.deepEqual(new Set(fetched),new Set([href,script]));
+  await open().synchronize();assert.equal(reloads,1);
+  answer={version:'10',protocol:99};
+  await assert.rejects(open().synchronize(),/載入新版/);assert.equal(reloads,2);
+  await assert.rejects(open().synchronize(),/清除瀏覽器快取/);assert.equal(reloads,2);
+  answer={version:'0.6.3-alpha',protocol:4};
+  await assert.rejects(open().synchronize(),/重新開啟/);assert.equal(reloads,2);
+}
 async function overlayModes(root,base){
   const html=fs.readFileSync(path.join(root,'overlay.html'),'utf8'),source=fs.readFileSync(path.join(root,'overlay.js'),'utf8');
   // Still layers first, then the sheet, then the one canvas that moves.
@@ -245,5 +276,5 @@ async function overlayModes(root,base){
   assert(!backdrop.paused);assert.equal(clients.length,4);assert(clients[3].running);await clients[3].snapshot;
   win.dispatchEvent(new Event('pagehide'));
 }
-module.exports={controlFlow,browserAPI,overlayModes};
+module.exports={controlFlow,browserAPI,overlayModes,replacedEngine};
 

@@ -8,6 +8,31 @@
   const maxRequestBytes=900*1024;
   const protocol=5; // Raise when pages and engine from different versions cannot work together.
   const outdated='插件檔案已更新，但 OneComme 仍在執行舊版。請完全關閉 OneComme（包含系統匣圖示）後重新開啟';
+  // OneComme was restarted with another version of the plugin. The page fetches the new files past the browser
+  // cache and starts again with them.
+  const page={beforeReload:()=>true};
+  let running,reloading;
+  function replaced({protocol:theirs,version}){
+    if(theirs===undefined)return false;
+    const before=running;running??=version;
+    return theirs>protocol || !!before && !!version && version!==before;
+  }
+  async function reload({protocol:theirs,version}){
+    const {location,document,sessionStorage,performance}=globalThis;
+    if(!location?.reload)return;
+    // Reload once per version, or a page that stays old would do so forever.
+    if(theirs>protocol){
+      if(sessionStorage.getItem('muwish-reloaded')===version+'/'+theirs)throw Error('這個分頁仍是舊版，請清除瀏覽器快取後重新整理');
+    }
+    const folder=new URL('.',location.href).href,files=new Set([location.href.split('#')[0]]);
+    for(const script of document.querySelectorAll('script[src]'))files.add(script.src);
+    for(const {name} of performance.getEntriesByType('resource'))if(name.startsWith(folder) && /\.(js|json|png|ogg|wav)$/.test(name))files.add(name);
+    for(const response of await Promise.all([...files].map(url=>fetch(url,{cache:'reload'}))))
+      if(!response.ok && /\.(js|html)$/.test(response.url))throw Error('新版檔案尚未就緒');
+    if(!page.beforeReload())return;
+    if(theirs>protocol)sessionStorage.setItem('muwish-reloaded',version+'/'+theirs);
+    location.reload();
+  }
   function modeFromHash(hash){
     if(hash==='#follow')return 'follow';
     return hash==='#test' || hash==='#mode=test'?'test':'live';
@@ -84,6 +109,10 @@
       const wrapped=typeof result?.code==='number' && Object.hasOwn(result,'response');
       const status=wrapped?result.code:response.status;
       const payload=wrapped?result.response:result;
+      if(payload && replaced(payload)){
+        await (reloading??=reload(payload).finally(()=>{reloading=null;}));
+        throw Object.assign(Error('插件已更新，正在載入新版畫面'),{status:503,reason:'replaced'});
+      }
       if(status>=400 || payload?.error){
         if(wrapped && payload?.error && payload.protocol!==protocol)throw Object.assign(Error(outdated),{status:503});
         throw Object.assign(Error(payload?.error || payload?.message || '連線失敗'),{status,reason:payload?.reason});
@@ -213,6 +242,6 @@
       globalThis.navigator?.sendBeacon?.(endpoint,new Blob([body],{type:'application/json'}));
     }
   }
-  return {Client,applyDelta,strokeIndex,protocol,maxCSVBytes,modeFromHash};
+  return {Client,page,applyDelta,strokeIndex,protocol,maxCSVBytes,modeFromHash};
 });
 

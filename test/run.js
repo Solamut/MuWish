@@ -607,7 +607,7 @@ async function main(){
     dev=await require('../dev-server').start(occupiedPort);
     assert.notEqual(dev.server.address().port,occupiedPort);
     ok('occupied preferred port falls back to an OS-assigned loopback port');
-    const {controlFlow,browserAPI,overlayModes}=require('./control-flow');
+    const {controlFlow,browserAPI,overlayModes,replacedEngine}=require('./control-flow');
     const endpoint=dev.base+'/api/plugins/'+plugin.uid;
     const res=await fetch(endpoint+'?op=bogus&role=overlay'),wrapped=await res.json();
     assert.equal(res.status,200);assert.equal(wrapped.code,400);assert.equal(wrapped.response.error,'未知讀取操作');
@@ -644,7 +644,7 @@ async function main(){
     }
     const rehearsal=await fetch(dev.base+staticPath+'overlay.html#test');
     assert.equal(rehearsal.status,200);await rehearsal.text();
-    await overlayModes(dir,dev.base);
+    await overlayModes(dir,dev.base);await replacedEngine(dir,dev.base);
     ok('static paths accept fragments, reject queries with HTTP 404, and overlay hash changes load distinct event snapshots');
     for(const name of [...resources,'assets/rack/rack.png','assets/rack/front.png']){
       const r=await fetch(dev.base+'/plugins/'+plugin.uid+'/'+name);

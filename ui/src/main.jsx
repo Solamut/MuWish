@@ -76,4 +76,13 @@ const app = new Controller({
   cardImages,
   sound: new WishSound(),
 }, WishAPI.modeFromHash(location.hash))
+const keptKey = 'muwish-kept'
+WishAPI.page.beforeReload = () => {
+  const kept = app.leave()
+  if (kept) sessionStorage.setItem(keptKey, JSON.stringify(kept))
+  return !!kept
+}
+const kept = sessionStorage.getItem(keptKey)
+sessionStorage.removeItem(keptKey)
+if (kept) app.arrive(JSON.parse(kept))
 createRoot(document.getElementById('control-root')).render(<App app={app}/>)

@@ -271,12 +271,41 @@ export class Controller {
   }
   connectionFailed(e) {
     this.connected = false
-    this.connectionMessage = '無法連線到 OneComme，正在重試。' + e.message
+    this.connectionMessage = e.reason === 'replaced' ? e.message : '無法連線到 OneComme，正在重試。' + e.message
     this.emit()
   }
   reconnect() {
     if (this.connected && this.editor?.failure) return this.run(() => this.inform('筆跡已重送。'))
     return this.connect()
+  }
+  // The page is about to reload into a new version. Returns what to keep, or nothing while it cannot leave.
+  leave() {
+    if (this.busy) return
+    this.editor?.end()
+    if (this.editor?.sending) return
+    const kept = {live: this.live, csv: this.csv, ink: this.editor?.queue || []}
+    if (this.editor) this.editor.queue = []
+    return kept
+  }
+  arrive(kept) {
+    this.live = !!kept.live
+    this.csv = kept.csv || ''
+    this.ink = kept.ink
+  }
+  // Ink drawn while OneComme was closed is sent before the sheet is shown.
+  async resendInk() {
+    const {editor, ink} = this
+    this.ink = null
+    if (!ink?.length || !editor) return
+    editor.queue = ink
+    try { await editor.pump() }
+    catch (e) {
+      editor.queue = []
+      editor.failure = null
+      this.problem('更新前最後幾筆沒有存入，請補寫。' + e.message)
+      return
+    }
+    await this.client.synchronize()
   }
   // Viewer pages opened with #follow show the event last chosen in a control page.
   follow() { return this.client.command('follow') }
@@ -304,6 +333,7 @@ export class Controller {
         this.connected = true
         this.connectionMessage = ''
         if (recovered) this.inform()
+        if (this.ink) { await this.resendInk(); s = mine.state || s }
         if (recovered || change.changed || (s.phase === 'DRAWING' && this.editor?.painted !== s.draft?.draftRevision)) await this.render(s)
         if (recovered && this.csv.trim()) this.setCSV(this.csv)
       }, e => {
